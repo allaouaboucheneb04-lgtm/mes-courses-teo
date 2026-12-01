@@ -32,7 +32,7 @@ import VehicleInspectionPage from "@/components/vehicle-inspection-page";
 import type { VehicleInspection } from "@/lib/vehicle-inspection";
 import StatisticsPage from "@/components/statistics-page";
 import HomeDashboard from "@/components/home-dashboard";
-import { House, ListOrdered, BadgeCheck, LayoutGrid, Plus, BarChart3, ShieldCheck, ReceiptText, Settings2, ClipboardCheck, ChevronRight } from "lucide-react";
+import { House, ListOrdered, BadgeCheck, LayoutGrid, Plus, BarChart3, ShieldCheck, ReceiptText, Settings2, ClipboardCheck, ChevronRight, Mic } from "lucide-react";
 import DateRangePicker, { DateRangeField } from "@/components/date-range-picker";
 import SharedPayroll from "@/components/shared-payroll";
 import PayrollOverview from "@/components/payroll-overview";
@@ -425,6 +425,105 @@ function SettingsNumberInput({
     />
   );
 }
+
+type TaxiVoiceResult = { results: ArrayLike<ArrayLike<{ transcript: string }>> };
+type TaxiVoiceRecognition = {
+  lang: string; continuous: boolean; interimResults: boolean;
+  onresult: ((event: TaxiVoiceResult) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void; stop(): void; abort(): void;
+};
+
+function parseTaxiVoice(text: string): { amount: string; tip: string } | null {
+  const normalized = text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/(\d)\s+(?=\d{3}\b)/g, "$1");
+  const number = /\d+(?:[,.]\d{1,2})?(?:\s*(?:dollars?|\$)\s*(?:et\s*)?\d{1,2}(?=\s*(?:cents?|sous|$))|\s*(?:virgule|point)\s*\d{1,2})?/g;
+  const matches = Array.from(normalized.matchAll(number));
+  if (matches.length !== 2) return null;
+  const values = matches.map(match => {
+    const parts = match[0].match(/\d+/g) || [];
+    const whole = Number(parts[0]);
+    return whole + (parts[1] ? Number(parts[1]) / (/[,.]|virgule|point/.test(match[0]) ? 10 ** parts[1].length : 100) : 0);
+  });
+  const reversed = /^\s*(?:le\s+)?pourboire\b/.test(normalized);
+  const tip = values[reversed ? 0 : 1];
+  const base = values[reversed ? 1 : 0];
+  const total = /(?:avant|sans|hors)\s+(?:le\s+)?pourboire/.test(normalized) ? base + tip : base;
+  if (!Number.isFinite(total) || total <= 0 || tip > total) return null;
+  return { amount: formatMoneyInput(total), tip: formatMoneyInput(tip) };
+}
+
+function TaxiVoiceEntry({ onAmounts }: { onAmounts: (values: { amount: string; tip: string }) => void }) {
+  const [listening, setListening] = useState(false);
+  const [status, setStatus] = useState("");
+  const recognition = useRef<TaxiVoiceRecognition | null>(null);
+  useEffect(() => () => {
+    const active = recognition.current;
+    if (active) {
+      active.onresult = active.onerror = active.onend = null;
+      active.abort();
+    }
+  }, []);
+  function startVoice() {
+    if (recognition.current) {
+      recognition.current.stop();
+      return;
+    }
+    const browser = window as unknown as {
+      SpeechRecognition?: new () => TaxiVoiceRecognition;
+      webkitSpeechRecognition?: new () => TaxiVoiceRecognition;
+    };
+    const Recognition = browser.SpeechRecognition || browser.webkitSpeechRecognition;
+    if (!Recognition) {
+      setStatus("Micro non disponible ici. Utilisez la dictée du clavier ou ouvrez l’application dans Safari ou Chrome.");
+      return;
+    }
+    try {
+      const active = new Recognition();
+      recognition.current = active;
+      active.lang = "fr-CA";
+      active.continuous = false;
+      active.interimResults = false;
+      active.onresult = (event) => {
+        const spoken = Array.from(event.results).map(result => result[0].transcript).join(" ");
+        const parsed = parseTaxiVoice(spoken);
+        if (parsed) {
+          onAmounts(parsed);
+          setStatus("Montants remplis. Vérifiez avant d’enregistrer. « " + spoken + " »");
+        } else {
+          setStatus("Montants non reconnus. Dites par exemple : total 32 dollars 50 cents, pourboire 5 dollars. « " + spoken + " »");
+        }
+      };
+      active.onerror = (event) => {
+        setStatus(event.error === "not-allowed" || event.error === "service-not-allowed"
+          ? "Autorisez le microphone dans les réglages du navigateur."
+          : "Dictée indisponible ou aucune parole détectée. Réessayez.");
+      };
+      active.onend = () => {
+        recognition.current = null;
+        setListening(false);
+      };
+      setStatus("Parlez : total avec pourboire, puis montant du pourboire.");
+      setListening(true);
+      active.start();
+    } catch {
+      recognition.current = null;
+      setListening(false);
+      setStatus("Impossible de démarrer le micro. Vérifiez les autorisations.");
+    }
+  }
+  return (
+    <div style={{ display: "grid", gap: 6, margin: "8px 0" }}>
+      <button type="button" className="primary" onClick={startVoice} aria-pressed={listening}
+        style={{ minHeight: 44, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+        <Mic size={20} aria-hidden="true" /> {listening ? "Arrêter la dictée" : "Dicter la course"}
+      </button>
+      <small role="status" aria-live="polite">{status || "Ex. : total 32,50 dollars, pourboire 5 dollars."}</small>
+    </div>
+  );
+}
+
 export default function Home() {
   const [tab, setTab] = useState<"taxi" | "adapte" | "paie" | "settings">(
       "taxi",
@@ -2543,6 +2642,7 @@ export default function Home() {
                     <b>Informations de la course</b>
                     <small>Le total inclut déjà le pourboire</small>
                   </div>
+                  <TaxiVoiceEntry key={editingId || "new"} onAmounts={(values) => setTaxi(current => ({ ...current, ...values }))} />
                   <div className="taxi-basics">
               <label className="course-date-field">
                 Date
