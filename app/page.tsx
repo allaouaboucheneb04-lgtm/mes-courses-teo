@@ -437,37 +437,66 @@ type TaxiVoiceRecognition = {
 
 function parseTaxiVoice(text: string): { amount: string; tip: string } | null {
   const normalized = text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .replace(/(\d)\s+(?=\d{3}\b)/g, "$1");
-  const number = /\d+(?:[,.]\d{1,2})?(?:\s*(?:dollars?|\$)\s*(?:et\s*)?\d{1,2}(?=\s*(?:cents?|sous|$))|\s*(?:virgule|point)\s*\d{1,2})?/g;
+    .replace(/\u00a0|\u202f/g, " ")
+    .replace(/(\d)\s+(?=\d{3}\b)/g, "$1")
+    .replace(/\b(?:aucun|pas de)\s+pourboire\b/g, "pourboire 0")
+    .replace(/\bzero\b/g, "0");
+  const number = /\d+(?:[,.]\s*\d{1,2})?(?:\s*(?:dollars?|[$])\s*(?:et\s*)?\d{1,2}(?=\s*(?:cents?|sous)\b)|\s*(?:virgule|point)\s*\d{1,2})?/g;
   const matches = Array.from(normalized.matchAll(number));
   if (matches.length !== 2) return null;
   const values = matches.map(match => {
     const parts = match[0].match(/\d+/g) || [];
     const whole = Number(parts[0]);
-    return whole + (parts[1] ? Number(parts[1]) / (/[,.]|virgule|point/.test(match[0]) ? 10 ** parts[1].length : 100) : 0);
+    return Math.round((whole + (parts[1] ? Number(parts[1]) / (/[,.]|virgule|point/.test(match[0]) ? 10 ** parts[1].length : 100) : 0)) * 100);
   });
   const reversed = /^\s*(?:le\s+)?pourboire\b/.test(normalized);
   const tip = values[reversed ? 0 : 1];
   const base = values[reversed ? 1 : 0];
-  const total = /(?:avant|sans|hors)\s+(?:le\s+)?pourboire/.test(normalized) ? base + tip : base;
-  if (!Number.isFinite(total) || total <= 0 || tip > total) return null;
-  return { amount: formatMoneyInput(total), tip: formatMoneyInput(tip) };
+  const total = /(?:avant|hors)\s+(?:le\s+)?pourboire|sans\s+(?:le\s+)?pourboire\s*(?=\d)/.test(normalized) ? base + tip : base;
+  if (!Number.isSafeInteger(total) || total <= 0 || tip > total || /-\s*\d/.test(normalized)) return null;
+  return { amount: formatMoneyInput(total / 100), tip: formatMoneyInput(tip / 100) };
 }
 
 function TaxiVoiceEntry({ onAmounts }: { onAmounts: (values: { amount: string; tip: string }) => void }) {
   const [listening, setListening] = useState(false);
   const [status, setStatus] = useState("");
+  const [draft, setDraft] = useState("");
+  const [appleMobile, setAppleMobile] = useState(false);
   const recognition = useRef<TaxiVoiceRecognition | null>(null);
-  useEffect(() => () => {
-    const active = recognition.current;
-    if (active) {
-      active.onresult = active.onerror = active.onend = null;
-      active.abort();
-    }
+  const voiceInput = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    setAppleMobile(/iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+    return () => {
+      const active = recognition.current;
+      if (active) {
+        active.onresult = active.onerror = active.onend = null;
+        active.abort();
+      }
+    };
   }, []);
+  function fillAmounts(spoken: string, explicit = false) {
+    const parsed = parseTaxiVoice(spoken);
+    if (parsed) {
+      onAmounts(parsed);
+      setStatus("Montants remplis. Vérifiez-les avant d’enregistrer la course.");
+    } else if (explicit) {
+      setStatus("Dites les deux montants en chiffres : total 32,50 dollars, pourboire 5 dollars.");
+    } else {
+      setStatus("");
+    }
+  }
+  function focusDictation() {
+    voiceInput.current?.focus();
+    setStatus("Touchez le micro du clavier, dictez les deux montants, puis vérifiez les champs.");
+  }
   function startVoice() {
     if (recognition.current) {
       recognition.current.stop();
+      return;
+    }
+    if (appleMobile) {
+      focusDictation();
       return;
     }
     const browser = window as unknown as {
@@ -476,7 +505,7 @@ function TaxiVoiceEntry({ onAmounts }: { onAmounts: (values: { amount: string; t
     };
     const Recognition = browser.SpeechRecognition || browser.webkitSpeechRecognition;
     if (!Recognition) {
-      setStatus("Micro non disponible ici. Utilisez la dictée du clavier ou ouvrez l’application dans Safari ou Chrome.");
+      focusDictation();
       return;
     }
     try {
@@ -487,18 +516,19 @@ function TaxiVoiceEntry({ onAmounts }: { onAmounts: (values: { amount: string; t
       active.interimResults = false;
       active.onresult = (event) => {
         const spoken = Array.from(event.results).map(result => result[0].transcript).join(" ");
-        const parsed = parseTaxiVoice(spoken);
-        if (parsed) {
-          onAmounts(parsed);
-          setStatus("Montants remplis. Vérifiez avant d’enregistrer. « " + spoken + " »");
-        } else {
-          setStatus("Montants non reconnus. Dites par exemple : total 32 dollars 50 cents, pourboire 5 dollars. « " + spoken + " »");
-        }
+        setDraft(spoken);
+        fillAmounts(spoken, true);
       };
       active.onerror = (event) => {
-        setStatus(event.error === "not-allowed" || event.error === "service-not-allowed"
-          ? "Autorisez le microphone dans les réglages du navigateur."
-          : "Dictée indisponible ou aucune parole détectée. Réessayez.");
+        const reasons: Record<string, string> = {
+          "not-allowed": "Microphone non autorisé.",
+          "service-not-allowed": "Service de reconnaissance non autorisé.",
+          "audio-capture": "Microphone inaccessible.",
+          "no-speech": "Aucune parole détectée.",
+          "network": "Service vocal ou connexion indisponible.",
+          "language-not-supported": "Langue de dictée non disponible."
+        };
+        setStatus((reasons[event.error] || "Reconnaissance interrompue.") + " Utilisez le micro du clavier dans le champ ci-dessous.");
       };
       active.onend = () => {
         recognition.current = null;
@@ -510,16 +540,40 @@ function TaxiVoiceEntry({ onAmounts }: { onAmounts: (values: { amount: string; t
     } catch {
       recognition.current = null;
       setListening(false);
-      setStatus("Impossible de démarrer le micro. Vérifiez les autorisations.");
+      focusDictation();
     }
   }
   return (
-    <div style={{ display: "grid", gap: 6, margin: "8px 0" }}>
+    <div style={{ display: "grid", gap: 8, margin: "8px 0" }}>
       <button type="button" className="primary" onClick={startVoice} aria-pressed={listening}
         style={{ minHeight: 44, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
         <Mic size={20} aria-hidden="true" /> {listening ? "Arrêter la dictée" : "Dicter la course"}
       </button>
-      <small role="status" aria-live="polite">{status || "Ex. : total 32,50 dollars, pourboire 5 dollars."}</small>
+      <label>
+        Phrase à dicter ou à écrire
+        <input ref={voiceInput} type="text" lang="fr-CA" inputMode="text"
+          value={draft} placeholder="Total 32,50 $, pourboire 5 $"
+          onChange={event => {
+            const spoken = event.target.value;
+            setDraft(spoken);
+            fillAmounts(spoken);
+          }}
+          onKeyDown={event => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              fillAmounts(draft, true);
+              event.currentTarget.blur();
+            }
+          }}
+          style={{ fontSize: 16, minHeight: 44 }} />
+      </label>
+      <button type="button" disabled={!draft.trim()} onClick={() => {
+        fillAmounts(draft, true);
+        voiceInput.current?.blur();
+      }} style={{ minHeight: 44 }}>Remplir les montants</button>
+      <small role="status" aria-live="polite">{status || (appleMobile
+        ? "Sur iPhone, utilisez le micro du clavier Apple. Les montants se remplissent dès que la phrase est reconnue."
+        : "Ex. : total 32,50 dollars, pourboire 5 dollars.")}</small>
     </div>
   );
 }
