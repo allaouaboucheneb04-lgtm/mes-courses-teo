@@ -578,6 +578,51 @@ function TaxiVoiceEntry({ onAmounts }: { onAmounts: (values: { amount: string; t
   );
 }
 
+// Independent invoice arithmetic: printed line totals already include applicable
+// taxes. Never deduct fees or add taxes to these amounts a second time.
+function auditPayrollTotal(rawText: string) {
+  const text = (rawText || "").replace(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g, "").replace(/[\u00a0\u202f]/g, " ").replace(/\u2212/g, "-");
+  const amount = "([+-]?\\s*(?:\\d{1,3}(?: \\d{3})+|\\d+)[,.]\\d{2})";
+  const cents = (value: string) => Math.round(Number(value.replace(/\s/g, "").replace(",", ".")) * 100);
+  const subtotalMatch = new RegExp("\\bSous[- ]total\\s+" + amount + "\\s*\\$", "i").exec(text);
+  const afterSubtotal = subtotalMatch ? text.slice(subtotalMatch.index + subtotalMatch[0].length) : "";
+  const totalMatch = new RegExp("(?:^|\\s)Total\\s+" + amount + "\\s*\\$", "i").exec(afterSubtotal);
+  const declared = totalMatch ? cents(totalMatch[1]) : null;
+  const beforeSubtotal = subtotalMatch ? text.slice(0, subtotalMatch.index) : text;
+  const blocks = beforeSubtotal.split(/(?=\[[A-Z0-9_-]{2,20}\])/).filter(block => /^\[[A-Z0-9_-]{2,20}\]/.test(block));
+  let lines = 0, recognized = 0;
+  for (const block of blocks) {
+    const unit = new RegExp("(?:^|\\s)[+-]?\\d+\\s+" + amount + "(?=\\s|\\$|$)").exec(block);
+    if (!unit) continue;
+    const rest = block.slice(unit.index + unit[0].length);
+    const printed = new RegExp(amount + "\\s*\\$").exec(rest);
+    if (!printed) continue;
+    lines += cents(printed[1]);
+    recognized++;
+  }
+  const lineTotal = subtotalMatch && blocks.length > 0 && recognized === blocks.length ? lines : null;
+  const taxesText = totalMatch ? afterSubtotal.slice(0, totalMatch.index) : "";
+  const taxPattern = new RegExp("\\b(?:TPS|TVQ)(?:\\s+(?:TAXI|STM))?\\s+\\d+(?:[.,]\\d+)?\\s*%\\s*" + amount + "\\s*\\$", "gi");
+  const taxMatches = [...taxesText.matchAll(taxPattern)];
+  const taxRemainder = taxesText.replace(taxPattern, "").trim();
+  const taxes = totalMatch && !taxRemainder ? taxMatches.reduce((sum, match) => sum + cents(match[1]), 0) : null;
+  const subtotal = subtotalMatch ? cents(subtotalMatch[1]) : null;
+  const taxTotal = subtotal !== null && taxes !== null ? subtotal + taxes : null;
+  const afterTotal = totalMatch ? afterSubtotal.slice(totalMatch.index + totalMatch[0].length) : "";
+  const dueMatch = new RegExp("Montant\\s+d[ûu]\\s+" + amount + "\\s*\\$", "i").exec(afterTotal);
+  const paymentText = dueMatch ? afterTotal.slice(0, dueMatch.index) : afterTotal;
+  const paymentPattern = new RegExp("Pay[ée]\\s+le\\s+\\d{4}-\\d{2}-\\d{2}\\s+" + amount + "\\s*\\$", "gi");
+  const payments = [...paymentText.matchAll(paymentPattern)];
+  const paymentRemainder = paymentText.replace(paymentPattern, "").trim();
+  const paid = dueMatch && !paymentRemainder ? payments.reduce((sum, match) => sum + cents(match[1]), 0) : null;
+  const due = dueMatch ? cents(dueMatch[1]) : null;
+  const paymentTotal = paid !== null && due !== null ? paid + due : null;
+  const checks = [lineTotal, taxTotal, paymentTotal];
+  const status = declared !== null && checks.some(value => value !== null && value !== declared) ? "difference" :
+    declared !== null && checks.every(value => value !== null) ? "ok" : "unknown";
+  return { declared, lineTotal, subtotal, taxes, taxTotal, paid, due, paymentTotal, status, recognized, count: blocks.length };
+}
+
 export default function Home() {
   const [tab, setTab] = useState<"taxi" | "adapte" | "paie" | "settings">(
       "taxi",
@@ -1341,6 +1386,7 @@ export default function Home() {
     }
     return rows;
   }, [payRows, courses, selectedStatementId]);
+  const statementTotalAudits = useMemo(() => new Map(payStatements.map(statement => [statement.id, auditPayrollTotal(statement.rawText)])), [payStatements]);
   const statementWarnings = useMemo(() => {
     const warnings: Record<string, number> = {};
     for (const statement of payStatements) {
@@ -1403,7 +1449,7 @@ export default function Home() {
       const matchesPeriod =
         !bounds ||
         courseDates.some((date) => date >= bounds[0] && date <= bounds[1]);
-      const hasIssues = (statementWarnings[statement.id] || 0) > 0;
+      const hasIssues = (statementWarnings[statement.id] || 0) > 0 || statementTotalAudits.get(statement.id)?.status !== "ok";
       const matchesActivity = billActivity === "all" ||
         statement.rows.some(row => matchesCourseActivity(row, billActivity));
       const matchesStatus =
@@ -1426,10 +1472,12 @@ export default function Home() {
     billStatus,
     payStatements,
     statementWarnings,
+    statementTotalAudits,
   ]);
   const selectedPayStatement =
     payStatements.find((statement) => statement.id === selectedStatementId) ||
     null;
+  const selectedTotalAudit = selectedPayStatement ? statementTotalAudits.get(selectedPayStatement.id) : undefined;
   const comparisonIssues = selectedPayStatement
     ? comparisons.filter((row) => row.status !== "ok")
     : [];
@@ -3210,7 +3258,10 @@ export default function Home() {
                               vérifier
                             </em>
                           )}
-                          {!statementWarnings[statement.id] && (
+                          {statementTotalAudits.get(statement.id)?.status !== "ok" && (
+                            <em className="statement-warning">⚠ {statementTotalAudits.get(statement.id)?.status === "difference" ? "Écart dans le total de la paie" : "Total de la paie non vérifiable"}</em>
+                          )}
+                          {!statementWarnings[statement.id] && statementTotalAudits.get(statement.id)?.status === "ok" && (
                             <em className="statement-clear">
                               ✓ Sans anomalie
                             </em>
@@ -3271,6 +3322,25 @@ export default function Home() {
                     </div>
                   </div>
 
+                  {selectedTotalAudit && (
+                    <section className="pay-issues-section" aria-label="Vérification du total de la paie">
+                      <div className="pay-group-head">
+                        <div><h4>Vérification du total de la paie</h4><p>Recalcul indépendant du PDF, au cent près.</p></div>
+                      </div>
+                      <p role="status" className={selectedTotalAudit.status === "ok" ? "statement-clear" : "statement-warning"}>
+                        {selectedTotalAudit.status === "ok" ? "✓ Total exact" : selectedTotalAudit.status === "difference" ? "⚠ Écart dans la paie" : "⚠ Vérification incomplète"}
+                      </p>
+                      <div className="statement-grid pay-statement-grid">
+                        <div><span>Total indiqué sur le PDF</span><b>{selectedTotalAudit.declared === null ? "Non lu" : money(selectedTotalAudit.declared / 100)}</b></div>
+                        <div><span>Total recalculé des lignes (courses, pourboires, retenues et taxes incluses)</span><b>{selectedTotalAudit.lineTotal === null ? "Non vérifiable" : money(selectedTotalAudit.lineTotal / 100)}</b><small>{selectedTotalAudit.recognized}/{selectedTotalAudit.count} lignes lues</small></div>
+                        <div><span>Écart du total des lignes (calculé − PDF)</span><b>{selectedTotalAudit.declared === null || selectedTotalAudit.lineTotal === null ? "—" : money((selectedTotalAudit.lineTotal - selectedTotalAudit.declared) / 100)}</b></div>
+                        <div><span>Sous-total + TPS/TVQ du PDF</span><b>{selectedTotalAudit.taxTotal === null ? "Non vérifiable" : money(selectedTotalAudit.taxTotal / 100)}</b><small>{selectedTotalAudit.taxTotal !== null && selectedTotalAudit.declared !== null ? "Écart : " + money((selectedTotalAudit.taxTotal - selectedTotalAudit.declared) / 100) : ""}</small></div>
+                        <div><span>Versements indiqués + montant dû</span><b>{selectedTotalAudit.paymentTotal === null ? "Non vérifiable" : money(selectedTotalAudit.paymentTotal / 100)}</b><small>{selectedTotalAudit.paymentTotal !== null && selectedTotalAudit.declared !== null ? "Écart : " + money((selectedTotalAudit.paymentTotal - selectedTotalAudit.declared) / 100) : ""}</small></div>
+                      </div>
+                      <p className="payroll-overview-note">Les retenues et taxes sont celles imprimées sur la fiche. Ce contrôle arithmétique ne valide ni leurs taux contractuels ni la réception bancaire.</p>
+                    </section>
+                  )}
+
                   <details className="pay-detail-group">
                     <summary>
                       <span>Détails du paiement</span>
@@ -3326,9 +3396,9 @@ export default function Home() {
                       <div className="pay-all-clear">
                         <span>✓</span>
                         <div>
-                          <b>Tout correspond</b>
+                          <b>Toutes les courses correspondent</b>
                           <small>
-                            Aucune différence détectée pour cette fiche.
+                            Aucune différence détectée entre les courses comparées. Le total de la paie est vérifié séparément.
                           </small>
                         </div>
                       </div>
