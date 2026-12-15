@@ -1,5 +1,5 @@
 /**
- * Print ESC/POS directly from a Web Bluetooth-enabled browser (Bluefy on iPhone).
+ * Print ESC/POS directly from a Web Bluetooth-enabled browser (Chrome on Android, Bluefy on iPhone).
  * Safari has no Web Bluetooth API; no permission prompt will appear there.
  *
  * Observed on Bisofice MPT-II from nRF Connect:
@@ -11,13 +11,13 @@ export type BluetoothReceiptLine = { text: string; kind?: string };
 
 const services = [
   {
-    service: "49535343-FE7D-4AE5-8FA9-9FAFD205E455",
-    characteristic: "49535343-8841-43F4-A8D4-ECBE34729BB3",
+    service: "49535343-fe7d-4ae5-8fa9-9fafd205e455",
+    characteristic: "49535343-8841-43f4-a8d4-ecbe34729bb3",
   },
-  { service: "18F0", characteristic: "2AF1" },
+  { service: "000018f0-0000-1000-8000-00805f9b34fb", characteristic: "00002af1-0000-1000-8000-00805f9b34fb" },
   {
-    service: "E7810A71-73AE-499D-8C15-FAA9AEF0C3F2",
-    characteristic: "BEF8D6C9-9C21-4C9E-B632-BD58C1009F9F",
+    service: "e7810a71-73ae-499d-8c15-faa9aef0c3f2",
+    characteristic: "bef8d6c9-9c21-4c9e-b632-bd58c1009f9f",
   },
 ];
 
@@ -109,7 +109,7 @@ async function obtainWriter(): Promise<BLECharacteristic> {
   if (connectedDevice?.gatt?.connected && channel) return channel;
 
   const bluetooth = (navigator as Navigator & { bluetooth?: BrowserBLE }).bluetooth;
-  if (!bluetooth) throw new Error("Ouvrez Mes Courses Téo dans Bluefy pour imprimer par Bluetooth.");
+  if (!bluetooth) throw new Error("Ouvrez Mes Courses Téo dans Chrome sur Android ou Bluefy sur iPhone pour imprimer par Bluetooth.");
 
   // requestDevice must run as part of a real button tap, not an effect.
   if (!connectedDevice) {
@@ -146,7 +146,7 @@ const pause = (milliseconds: number) => new Promise<void>((resolve) => setTimeou
 
 export async function printMPTIIInBrowser(lines: BluetoothReceiptLine[]): Promise<void> {
   if (!browserSupportsBLEPrinting()) {
-    throw new Error("Safari ne permet pas cette impression directe. Ouvrez le site dans Bluefy.");
+    throw new Error("Ce navigateur ne permet pas cette impression directe. Utilisez Chrome sur Android ou Bluefy sur iPhone.");
   }
   if (inProgress) throw new Error("Une impression Bluetooth est déjà en cours.");
   inProgress = true;
