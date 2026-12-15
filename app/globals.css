@@ -5617,3 +5617,40 @@ body:has(.photo-save-bar) .shell { padding-bottom: 210px; }
   .settings-payment-method-name { flex-basis: 100%; }
   .settings-payment-rate { flex: 1 1 auto; }
 }
+
+
+/* Vérification sommaire : commandes rapides et lecture sur téléphone. */
+.vehicle-inspection-page .inspection-overview {
+  border-left: 0;
+  border-top: 3px solid #087f7b;
+  background: linear-gradient(155deg, #ffffff 20%, #eef8f7 100%);
+  box-shadow: 0 4px 18px #164d4b0a;
+}
+.vehicle-inspection-page .inspection-overview .inspection-record-top b {
+  font-size: clamp(18px, 4vw, 22px);
+}
+.vehicle-inspection-page .inspection-record-actions {
+  flex-wrap: wrap;
+}
+.vehicle-inspection-page .inspection-record-actions button {
+  min-height: 44px;
+  flex: 1 1 auto;
+}
+.vehicle-inspection-page .inspection-form-actions button[value="print"] {
+  background: #075d61;
+  color: #fff;
+  border-color: #075d61;
+}
+.vehicle-inspection-page .inspection-check-group legend {
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.4;
+}
+@media (max-width: 680px) {
+  .vehicle-inspection-page .inspection-overview .inspection-record-actions button {
+    flex: 1 1 100%;
+  }
+  .vehicle-inspection-page .inspection-check-group .inspection-check {
+    min-height: 48px;
+  }
+}
