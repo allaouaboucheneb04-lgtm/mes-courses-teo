@@ -57,6 +57,8 @@ type Course = {
   payment: string;
   duration?: number;
   billedDuration?: number;
+  longMileage?: boolean;
+  mileageBaseAmount?: number;
   hob?: string;
   perception?: number;
   start?: string;
@@ -623,6 +625,26 @@ function auditPayrollTotal(rawText: string) {
   return { declared, lineTotal, subtotal, taxes, taxTotal, paid, due, paymentTotal, status, recognized, count: blocks.length };
 }
 
+// Track flagged adapted rides independently of the normal verification flags.
+// A higher invoice amount is evidence of an increase, not proof of its cause.
+function mileagePayrollCheck(course: Course, courses: Course[], statements: PayStatement[]) {
+  const matches = statements.flatMap(statement => statement.rows
+    .filter(row => payrollCourseMatchesRow(course, row))
+    .map(row => ({ statementId: statement.id, amount: row.amount })));
+  const duplicate = courses.some(other => other.id !== course.id && other.type === "adapte" &&
+    other.date === course.date && normalizeHob(other.hob) === normalizeHob(course.hob));
+  const base = course.mileageBaseAmount ?? course.amount;
+  if (matches.length !== 1 || duplicate) return {
+    base, paid: null, difference: null, statementId: null,
+    label: matches.length || duplicate ? "Plusieurs correspondances — à vérifier" : "En attente de la fiche de paie",
+  };
+  const match = matches[0];
+  const difference = (Math.round(match.amount * 100) - Math.round(base * 100)) / 100;
+  return { base, paid: match.amount, difference, statementId: match.statementId,
+    label: difference > 0 ? "Supplément possible — motif à confirmer" :
+      difference < 0 ? "Montant inférieur au tarif normal" : "Aucun supplément dans le montant de la tournée" };
+}
+
 export default function Home() {
   const [tab, setTab] = useState<"taxi" | "adapte" | "paie" | "settings">(
       "taxi",
@@ -702,6 +724,7 @@ export default function Home() {
     start: "",
     end: "",
     perception: "",
+    longMileage: false,
   });
   useEffect(() => {
     // Calculate live local defaults after hydration, not during server rendering.
@@ -1316,6 +1339,9 @@ export default function Home() {
   const filteredExpenseTotal = round2(
     filteredExpenses.reduce((sum, expense) => sum + expense.amount, 0),
   );
+  const mileageChecks = useMemo(() => courses.filter(course => course.type === "adapte" && course.longMileage)
+    .map(course => ({ course, ...mileagePayrollCheck(course, courses, payStatements) }))
+    .sort((a, b) => b.course.date.localeCompare(a.course.date)), [courses, payStatements]);
   const comparisons = useMemo(() => {
     const eligibleCourses = courses.filter(c => !c.verifiedBillId || c.verifiedBillId === selectedStatementId);
     const allocation = matchPayrollRows(eligibleCourses, payRows, payrollCourseMatchesRow, payrollDifference);
@@ -1734,6 +1760,7 @@ export default function Home() {
         perception: course.perception
           ? formatMoneyInput(course.perception)
           : "",
+        longMileage: !!course.longMileage,
       });
       setTab("adapte");
     }
@@ -1760,6 +1787,7 @@ export default function Home() {
       ...defaultAdaptedTimes(),
       hob: "",
       perception: "",
+      longMileage: false,
     });
   }
   // Parse each PDF separately; never change verification or saved data on failure.
@@ -2130,6 +2158,8 @@ export default function Home() {
       sevAdded: adaptedSev,
       ...(editingId ? { sevTaxExempt: courses.find(c=>c.id === editingId)?.sevTaxExempt ?? false, sevLevyCount: courses.find(c=>c.id === editingId)?.sevLevyCount ?? 0 } : {}),
       amount: round2(billedDuration * settings.adaptedRate),
+      longMileage: !!adapted.longMileage,
+      ...(adapted.longMileage ? { mileageBaseAmount: round2(billedDuration * settings.adaptedRate) } : {}),
       tip: 0,
       payment: "Transport adapté",
       duration,
@@ -2146,7 +2176,7 @@ export default function Home() {
     );
     const wasEditing = Boolean(editingId);
     setEditingId(null);
-    setAdapted({ ...defaultAdaptedTimes(), hob: "", perception: "" });
+    setAdapted({ ...defaultAdaptedTimes(), hob: "", perception: "", longMileage: false });
     setAdaptedSev(false);
     flash(
       wasEditing
@@ -2199,6 +2229,7 @@ export default function Home() {
     const teoTotal =
       row.status === "missing-pay" ? null : row.amount + row.tip;
     const title = payRowTitle(row);
+    const mileage = mileageChecks.find(item => item.course.id === row.courseId);
     const statusLabel =
       row.status === "ok"
         ? "Correspond"
@@ -2246,6 +2277,7 @@ export default function Home() {
         </header>
 
         <p className="pay-course-status">{statusText}</p>
+        {mileage && <p className="statement-warning">Kilométrage élevé · {mileage.label}{mileage.difference !== null ? " · Écart : " + money(mileage.difference) : ""}</p>}
         <div className="pay-course-amounts">
           <div>
             <span>Total application</span>
@@ -2614,6 +2646,7 @@ export default function Home() {
                       ...defaultAdaptedTimes(),
                       hob: "",
                       perception: "",
+                      longMileage: false,
                     });
                   }
                   setEditingId(null);
@@ -3058,6 +3091,8 @@ export default function Home() {
                   />
                 </div>
               </label>
+              <label className="sev-check"><input type="checkbox" checked={adapted.longMileage} onChange={event => setAdapted(current => ({ ...current, longMileage: event.target.checked }))} />Tournée avec beaucoup de kilomètres</label>
+              {adapted.longMileage && <small className="payroll-overview-note">À surveiller dans la paie : le supplément kilométrique éventuel sera comparé au tarif normal. Aucun supplément estimé ajouté au revenu.</small>}
               <button className="primary">
                 {editingId
                   ? "Enregistrer les modifications"
@@ -3106,6 +3141,28 @@ export default function Home() {
                     <span><b>Suivi des courses</b><small>Non vérifiées, vérifiées et montants totaux</small></span>
                     <span aria-hidden="true">→</span>
                   </button>
+              <details className="pay-detail-group">
+                <summary><span>Suivi des suppléments kilométriques</span><small>{mileageChecks.length} tournée(s) signalée(s)</small></summary>
+                <p className="payroll-overview-note">Comparaison par date et HOB avec le tarif normal enregistré. Un écart positif doit être confirmé comme supplément kilométrique par Téo ; une indemnité séparée peut ne pas apparaître dans le montant de la tournée.</p>
+                {mileageChecks.length === 0 ? <p>Aucune tournée signalée.</p> : <div className="pay-course-list">
+                  {mileageChecks.map(item => <article className="pay-course-card" key={item.course.id}>
+                    <header className="pay-course-head"><div><b>{item.course.hob}</b><small>{formatCourseDate(item.course.date)}</small></div></header>
+                    <p className={item.difference !== null && item.difference > 0 ? "statement-clear" : "statement-warning"}>{item.label}</p>
+                    <div className="pay-course-amounts">
+                      <div><span>Tarif normal enregistré</span><b>{money(item.base)}</b></div>
+                      <div><span>Montant fiche Téo</span><b>{item.paid === null ? "—" : money(item.paid)}</b></div>
+                      <div><span>Écart brut</span><b>{item.difference === null ? "—" : money(item.difference)}</b></div>
+                    </div>
+                    {item.statementId && <button type="button" onClick={() => {
+                      const statement = payStatements.find(value => value.id === item.statementId);
+                      if (!statement) return;
+                      setBillSearch(statement.id); setBillStatus("all"); setBillPeriod("all"); setBillActivity("all");
+                      setSelectedStatementId(statement.id); setPayRows(statement.rows); setPayFile(statement.fileName);
+                      window.setTimeout(() => document.getElementById("pay-statement-analysis")?.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
+                    }}>Voir la fiche {item.statementId}</button>}
+                  </article>)}
+                </div>}
+              </details>
               <section className="pay-import-section">
                 <SharedPayroll key={user.uid} email={user.email || "Compte chauffeur"} disabled={!loaded || payLoading} onImport={importPayPdf} onImportBatch={importPayPdfFiles} />
                 <div className="pay-section-title">
@@ -4717,6 +4774,7 @@ export default function Home() {
                               </span>
                             </>
                           )}
+                          {c.type === "adapte" && c.longMileage && <span className="history-unverified">Kilométrage élevé · {mileageChecks.find(item => item.course.id === c.id)?.label || "À vérifier"}</span>}
                           {c.verified && (
                             <span className="verified-course">
                               ✓ Vérifiée
