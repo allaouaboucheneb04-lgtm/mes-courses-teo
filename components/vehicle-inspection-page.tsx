@@ -51,6 +51,9 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
   const [draft, setDraft] = useState<InspectionDraft>(() => newInspectionDraft());
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [historyDate, setHistoryDate] = useState("");
+  const [historyStatus, setHistoryStatus] = useState<"all" | "issues" | "clear">("all");
+  const [localToday, setLocalToday] = useState("");
   const [printRecord, setPrintRecord] = useState<VehicleInspection | null>(null);
   const [reportAutoPrint, setReportAutoPrint] = useState(false);
   const [expandedRecordId, setExpandedRecordId] = useState<string | null>(null);
@@ -64,6 +67,7 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
 
   useEffect(() => {
     setBrowserBle(browserSupportsBLEPrinting());
+    setLocalToday(localDateTime().date);
   }, []);
 
   const printInspection = (record: VehicleInspection) => {
@@ -113,6 +117,15 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
     setMode("new");
   };
 
+  // Reuse identification only: never copy yesterday's inspection results,
+  // odometer, battery, signature or confirmation.
+  const reuseVehicle = (record: VehicleInspection) => {
+    setDraft(current => ({ ...current, driverName: record.driverName || accountName,
+      permitNumber: record.permitNumber, plate: record.plate,
+      governmentAccessory: record.governmentAccessory, confirmed: false, signature: "" }));
+    setError("");
+  };
+
   const edit = (record: VehicleInspection) => {
     const { id, createdAt, updatedAt, ...values } = record;
     setDraft(values);
@@ -153,15 +166,27 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
     setEditingId(null);
     setError("");
     setExpandedRecordId(record.id);
+    setSearch("");
+    setHistoryDate("");
+    setHistoryStatus("all");
     setMode("history");
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    if (submitter instanceof HTMLButtonElement && submitter.value === "print") printInspection(record);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const filtered = history.filter((record) => {
     const q = search.trim().toLowerCase();
-    return !q || [record.date, record.driverName, record.permitNumber, record.plate,
-      record.odometer, record.defectDescription].some((value) => value.toLowerCase().includes(q));
+    const issues = inspectionIssues(record);
+    return (!historyDate || record.date === historyDate) &&
+      (historyStatus === "all" || (historyStatus === "issues" ? issues > 0 : issues === 0)) &&
+      (!q || [record.date, record.driverName, record.permitNumber, record.plate,
+        record.odometer, record.defectDescription].some(value => String(value || "").toLowerCase().includes(q)));
   });
+  const latest = history[0];
+  const todayCount = localToday ? history.filter(record => record.date === localToday).length : 0;
+  const checkpointCount = INSPECTION_GROUPS.reduce((sum, group) => sum + group.checks.length, 0);
+  const issueCount = inspectionIssues(draft);
 
   return (
     <section className="vehicle-inspection-page">
@@ -176,6 +201,24 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
         <p>Remplissez la vérification avant le départ. Cochez uniquement les éléments présentant une défectuosité.</p>
         <small>Adaptation numérique de la feuille fournie — à comparer aux exigences applicables et au formulaire officiel.</small>
       </header>
+
+      <div className="inspection-record inspection-overview" aria-label="Résumé des vérifications">
+        <div className="inspection-record-top">
+          <div><b>{todayCount ? todayCount + " fiche(s) aujourd’hui" : "Aucune fiche aujourd’hui"}</b>
+            <small>{localToday ? displayDate(localToday) : "Date locale"}</small></div>
+          <span className="inspection-record-badge no-issue">{history.length} au total</span>
+        </div>
+        {latest && <>
+          <div className="inspection-record-meta">
+            <span>Dernière fiche : <strong>{latest.plate} · {displayDate(latest.date)} à {latest.time}</strong></span>
+            <span>{inspectionIssues(latest) ? inspectionIssues(latest) + " élément(s) à signaler" : "Aucune anomalie signalée"}</span>
+          </div>
+          <div className="inspection-record-actions" style={{ flexWrap: "wrap" }}>
+            <button type="button" onClick={() => { setSearch(""); setHistoryDate(""); setHistoryStatus("all"); setExpandedRecordId(latest.id); setMode("history"); }}>Voir la dernière fiche</button>
+            <button type="button" disabled={printingInspectionId !== null} onClick={() => printInspection(latest)}>Imprimer la dernière fiche</button>
+          </div>
+        </>}
+      </div>
 
       <nav className="inspection-tabs" aria-label="Vérifications du véhicule">
         <button type="button" className={mode === "new" ? "active" : ""}
@@ -192,6 +235,11 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
             <h3>{editingId ? "Corriger une vérification enregistrée" : "Informations avant le départ"}</h3>
             <p>Les champs marqués * sont nécessaires à l’enregistrement.</p>
           </div>
+          {!editingId && latest && <div className="inspection-record" style={{ marginBottom: 14 }}>
+            <div className="inspection-record-top"><div><b>Véhicule précédent : {latest.plate}</b><small>Dernier odomètre : {Number(latest.odometer).toLocaleString("fr-CA")} km</small></div></div>
+            <div className="inspection-record-actions"><button type="button" onClick={() => reuseVehicle(latest)}>Réutiliser chauffeur et véhicule</button></div>
+            <small>Le kilométrage, la batterie et les résultats doivent être saisis à nouveau.</small>
+          </div>}
           <div className="inspection-grid">
             <label>Nom du chauffeur *
               <input value={draft.driverName} maxLength={100} autoComplete="name" required
@@ -230,7 +278,7 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
           </div>
 
           <div className="inspection-section-heading">
-            <h3>Points à vérifier</h3>
+            <h3>Points à vérifier · {checkpointCount} éléments</h3>
             <p><strong>Ne cochez que les éléments défectueux.</strong> Si aucun défaut n’est constaté, laissez les cases vides.</p>
           </div>
           <div className="inspection-defect-summary" role="status">
@@ -241,7 +289,7 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
           <div className="inspection-groups">
             {INSPECTION_GROUPS.map((group) => (
               <fieldset key={group.title} className="inspection-check-group">
-                <legend>{group.title}</legend>
+                <legend>{group.title} · {group.checks.filter(check => draft.defects.includes(check.key)).length} anomalie(s) / {group.checks.length}</legend>
                 <div className="inspection-check-grid">
                   {group.checks.map((check) => (
                     <label key={check.key} className={"inspection-check " + (draft.defects.includes(check.key) ? "checked" : "")}>
@@ -300,6 +348,10 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
                 onChange={(e) => update("signature", e.target.value)} required
                 placeholder="Votre nom complet" />
             </label>
+            <div className="inspection-record-actions"><button type="button" disabled={!draft.driverName.trim()} onClick={() => update("signature", draft.driverName.trim())}>Utiliser mon nom comme signature</button></div>
+            <div className="inspection-defect-summary" role="status">
+              <span className={issueCount ? "with-defects" : "no-defects"}>{issueCount ? issueCount + " élément(s) à signaler" : "Aucune anomalie saisie"}</span>
+            </div>
             <label className="inspection-confirm">
               <input type="checkbox" checked={draft.confirmed}
                 onChange={(e) => update("confirmed", e.target.checked)} />
@@ -315,7 +367,8 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
           </div>
           {error && <p className="inspection-error" id="vehicle-inspection-error" role="alert">{error}</p>}
           <div className="inspection-form-actions">
-            <button type="submit">{editingId ? "Enregistrer les corrections" : "Enregistrer la vérification"}</button>
+            <button type="submit" value="save">{editingId ? "Enregistrer les corrections" : "Enregistrer la vérification"}</button>
+            <button type="submit" value="print">Enregistrer et imprimer</button>
             <button type="button" onClick={reset}>Nouvelle fiche vierge</button>
           </div>
           <p className="inspection-save-note">Les fiches enregistrées sont synchronisées avec votre compte, comme les courses. Vérifiez l’indicateur de sauvegarde en haut de l’application.</p>
@@ -323,13 +376,23 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
       ) : (
         <section className="inspection-history">
           <div className="inspection-history-head">
-            <div><h3>Vérifications enregistrées</h3><p>{history.length} fiche(s) dans votre compte</p></div>
+            <div><h3>Vérifications enregistrées</h3><p>{filtered.length} fiche(s) affichée(s) sur {history.length}</p></div>
             <button type="button" onClick={reset}>＋ Nouvelle</button>
           </div>
           <label className="inspection-search-label">Rechercher par date, véhicule ou chauffeur
             <input type="search" value={search} onChange={(e) => setSearch(e.target.value)}
               placeholder="Plaque, date, nom, kilométrage…" />
           </label>
+          <div className="inspection-grid" style={{ marginBottom: 14 }}>
+            <label>Date de vérification<input type="date" value={historyDate} onChange={e => setHistoryDate(e.target.value)} /></label>
+            <label>État de la fiche<select value={historyStatus} onChange={e => setHistoryStatus(e.target.value as typeof historyStatus)}>
+              <option value="all">Toutes les fiches</option><option value="issues">Avec anomalies</option><option value="clear">Sans anomalie signalée</option>
+            </select></label>
+          </div>
+          <div className="inspection-record-actions" style={{ flexWrap: "wrap", marginBottom: 14 }}>
+            <button type="button" onClick={() => setHistoryDate(localDateTime().date)}>Aujourd’hui</button>
+            <button type="button" onClick={() => { setHistoryDate(""); setHistoryStatus("all"); setSearch(""); }}>Réinitialiser les filtres</button>
+          </div>
           {browserBle && (
             <div className="inspection-bluetooth-note">
               <p>Bluetooth direct disponible. Allumez la Bisofice MPT-II et déconnectez-la de nRF Connect.
@@ -421,7 +484,7 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
                         ))}
                       </div>
                     </details>
-                    <div className="inspection-record-actions">
+                    <div className="inspection-record-actions" style={{ flexWrap: "wrap" }}>
                       <button type="button" onClick={() => { setReportAutoPrint(false); setPrintRecord(record); }}>Voir le rapport détaillé</button>
                       <button type="button" onClick={() => edit(record)}>Corriger</button>
                       <button type="button" disabled={printingInspectionId !== null}
