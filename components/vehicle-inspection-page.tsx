@@ -163,6 +163,13 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
       updatedAt: stamp,
     };
     onSave(record);
+    const now = localDateTime();
+    const next = newInspectionDraft(record.driverName, now.date, now.time);
+    next.permitNumber = record.permitNumber;
+    next.plate = record.plate;
+    next.governmentAccessory = record.governmentAccessory;
+    setDraft(next);
+    setLocalToday(now.date);
     setEditingId(null);
     setError("");
     setExpandedRecordId(record.id);
@@ -220,6 +227,7 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
         </>}
       </div>
 
+      {printingMessage && <p className="inspection-bluetooth-note" role="status">{printingMessage}</p>}
       <nav className="inspection-tabs" aria-label="Vérifications du véhicule">
         <button type="button" className={mode === "new" ? "active" : ""}
           aria-current={mode === "new" ? "page" : undefined}
@@ -411,9 +419,7 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
               </button>
             </div>
           )}
-          {printingMessage && (
-            <p className="inspection-bluetooth-note" role="status">{printingMessage}</p>
-          )}
+
           {!filtered.length ? (
             <div className="inspection-empty">Aucune vérification trouvée pour cette recherche.</div>
           ) : (
