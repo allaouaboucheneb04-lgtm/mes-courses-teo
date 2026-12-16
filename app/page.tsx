@@ -2475,6 +2475,7 @@ export default function Home() {
             weekNet={homeWeekNet}
             onAdd={() => {setMobilePage("add");setTab("taxi");setEditingId(null);scrollToAddSection();}}
             onExpenses={() => {setMobilePage("expenses");window.scrollTo({top:0,behavior:"smooth"});}}
+            onInspection={() => {setMobilePage("inspection");setEditingId(null);window.scrollTo({top:0,behavior:"smooth"});}}
             onHistory={() => {setMobilePage("history");setTab("taxi");window.scrollTo({top:0,behavior:"smooth"});}}
             onStatistics={() => {setMobilePage("statistics");window.scrollTo({top:0,behavior:"smooth"});}}
             onSettings={() => {setMobilePage("settings");setTab("settings");window.scrollTo({top:0,behavior:"smooth"});}}
