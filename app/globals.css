@@ -5689,3 +5689,21 @@ body:has(.photo-save-bar) .shell { padding-bottom: 210px; }
   .inspection-receipt-print-area .inspection-receipt-line.heading { border-top: .25mm solid #000; padding-top: .8mm; margin-top: .7mm; }
   .inspection-receipt-print-area hr { margin: 1mm 0; }
 }
+
+
+/* Grille Québec — saisie explicite, adaptée aux petits écrans. */
+.vehicle-inspection-page .inspection-official-grid { display:grid; gap:9px; }
+.vehicle-inspection-page .inspection-official-row { min-width:0; margin:0; padding:12px; border:1px solid #cedfe2; border-radius:12px; background:#fbfdfd; }
+.vehicle-inspection-page .inspection-official-row legend { color:#075d61; font-weight:800; padding:0 5px; max-width:100%; font-size:14px; }
+.vehicle-inspection-page .inspection-official-options { display:flex; flex-wrap:wrap; gap:6px; }
+.vehicle-inspection-page .inspection-official-options label { display:flex; align-items:center; gap:7px; flex:1 1 auto; min-height:44px; padding:8px; margin:0; border:1px solid #cedfe2; border-radius:8px; background:#fff; color:#24454b; font-size:13px; font-weight:700; }
+.vehicle-inspection-page .inspection-official-options label.selected.conforme { color:#075f40; background:#e6f5ed; border-color:#5ba882; }
+.vehicle-inspection-page .inspection-official-options label.selected.defaut { color:#922d16; background:#fff0e8; border-color:#d98d6e; }
+.vehicle-inspection-page .inspection-official-options label.selected.na { color:#3a5056; background:#e8edef; border-color:#8299a0; }
+.vehicle-inspection-page .inspection-official-options input { appearance:auto; width:19px; height:19px; min-height:19px; flex:0 0 19px; margin:0; padding:0; accent-color:#075d61; }
+.vehicle-inspection-page .inspection-official-observation { display:grid; gap:5px; font-size:12px; font-weight:750; color:#34545a; margin:9px 0 0; }
+.vehicle-inspection-page .inspection-official-observation textarea { box-sizing:border-box; min-width:0; width:100%; margin:0; min-height:54px; padding:9px; border:1px solid #cbdcde; border-radius:8px; background:#fff; color:#17343a; font-size:16px; resize:vertical; }
+.vehicle-inspection-page .inspection-official-history { list-style:none; padding:0; margin:8px 0; display:grid; gap:5px; }
+.vehicle-inspection-page .inspection-official-history li { display:grid; grid-template-columns: minmax(0,1fr) auto; gap:6px; padding:8px; border-bottom:1px solid #d9e5e5; font-size:12px; }
+.vehicle-inspection-page .inspection-official-history li small { grid-column:1/-1; overflow-wrap:anywhere; }
+.vehicle-inspection-page .inspection-official-notice { margin-top:20px; padding:12px; border:1px solid #ddb89f; border-radius:12px; }
