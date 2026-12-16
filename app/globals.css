@@ -5889,3 +5889,15 @@ body:has(.photo-save-bar) .shell { padding-bottom: 210px; }
 .help-open-tool{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;width:100%;border:0;background:#075d61;color:#fff;border-radius:9px;font-weight:750;padding:10px}
 .help-footer{margin:16px 0}
 @media(max-width:600px){.shell.page-help{padding:14px 14px calc(108px + env(safe-area-inset-bottom,0px))}.help-stage{grid-template-columns:1fr;gap:9px;padding:10px}.help-stage .help-demo{max-width:255px}.help-stage-caption h4{font-size:17px}.help-stage-caption p{font-size:13px}.help-demo-row{margin:4px 0;padding:5px 8px}.help-demo-row.highlight{padding:4px 7px}.help-hero h2{font-size:20px}}
+
+/* Les guides affichent des captures du véritable écran, non des maquettes. */
+.help-real-screen{margin:0 auto;width:100%;max-width:430px;display:grid;gap:8px;justify-items:center}
+.help-real-screen img{display:block;width:100%;height:auto;max-height:650px;object-fit:contain;border:1px solid #c8d9da;border-radius:12px;background:#f3f6f6}
+.help-real-screen figcaption{font-size:11px;color:#52696e;text-align:center}
+.help-real-screen button{min-height:44px;border:1px solid #c8d9da;border-radius:8px;padding:8px 12px;color:#075d61;background:#fff;font-weight:700;font-size:13px}
+.help-real-missing{font-size:13px;line-height:1.5;padding:12px;color:#52696e}
+.help-real-video{margin:14px 0;padding:14px;border:1px solid #d6e3e3;border-radius:16px;background:#fff}
+.help-real-video h3{font-size:16px;margin:0 0 10px}
+.help-real-video video{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#122027;border-radius:10px}
+.help-real-video a{display:inline-flex;align-items:center;min-height:44px;font-weight:700;color:#075d61;font-size:13px}
+@media(max-width:600px){.help-stage .help-real-screen{max-width:300px}}

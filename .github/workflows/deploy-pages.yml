@@ -43,6 +43,18 @@ jobs:
         run: node --test tests/taxi-renewals.test.mjs
       - name: Construire le site
         run: npm run build:github
+      # The normal site is already built. A failed media capture must not
+      # prevent the taxi application from being deployed.
+      - name: Capturer les véritables écrans et la vidéo du guide
+        continue-on-error: true
+        env:
+          GUIDE_TOOLS: ${{ runner.temp }}/teo-guide-tools
+        run: |
+          npm install --prefix "$GUIDE_TOOLS" --no-package-lock playwright
+          "$GUIDE_TOOLS/node_modules/.bin/playwright" install --with-deps chromium
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq espeak-ng ffmpeg
+          node scripts/capture-guide.mjs out/guide-media/v2
       - name: Vérifier les fichiers publiables
         run: |
           if [ ! -f out/index.html ]; then

@@ -6,14 +6,28 @@ import {HELP_GUIDES} from "@/lib/help-guides";
 type Guide = typeof HELP_GUIDES[number];
 const sectionNames=["Démarrage","Courses","Paie et finances","Véhicule"];
 const destinations:Record<string,"home"|"add"|"history"|"pay"|"sev"|"expenses"|"statistics"|"inspection"|"renewals"|"settings">={home:"home",add:"add",voice:"add",photos:"add",adapted:"add",history:"history",pay:"pay",sev:"sev",expenses:"expenses",inspection:"inspection",renewals:"renewals",settings:"settings"};
+// Assets are recorded from the actual app in an offline demo build, never redrawn.
+const mediaBase = (process.env.NEXT_PUBLIC_BASE_PATH || "https://allaouaboucheneb04-lgtm.github.io/mes-courses-teo") + "/guide-media/v2/";
 function DemoScreen({guide,step=-1}:{guide:Guide;step?:number}){
- return <div className="help-demo" aria-label={"Illustration de "+guide.screen+" — données fictives"}>
-   <div className="help-demo-top"><span>MES COURSES TÉO</span><small>EXEMPLE</small></div>
-   <h4>{guide.screen}</h4>
-   {guide.rows.map(([name,value],i)=><div key={name} className={"help-demo-row "+(i===step?"highlight":"")}><span>{name}</span><b>{value}</b></div>)}
-   <div className={"help-demo-action "+(step>=guide.rows.length?"highlight":"")}>{guide.action} <ArrowRight size={14}/></div>
-   <div className="help-demo-nav"><span>Accueil</span><span>Courses</span><span>＋</span><span>Paie</span><span>Plus</span></div>
- </div>
+ const [failed,setFailed]=useState(false);
+ const [detail,setDetail]=useState(false);
+ useEffect(()=>{setFailed(false);setDetail(false)},[guide.id]);
+ const showDetail=step>=0 ? step>0 : detail;
+ const screenshot=guide.id==="expenses" && showDetail ? "statistics" : guide.id+(showDetail?"-detail":"");
+ return <figure className="help-real-screen">
+   {failed ? <p className="help-real-missing">Capture réelle indisponible. Ouvrez la fonction depuis le guide pour consulter son interface actuelle.</p> :
+    <img key={screenshot} src={mediaBase+screenshot+".png"} alt={"Capture de Mes Courses Téo : "+guide.title+" — compte de démonstration"} onError={()=>setFailed(true)} loading="lazy"/>}
+   <figcaption>Écran réel · données fictives</figcaption>
+   {step<0 && !failed && <button type="button" onClick={()=>setDetail(value=>!value)}>{detail?"Vue principale":"Voir les détails de l’écran"}</button>}
+ </figure>;
+}
+function GuideVideo(){
+ const [failed,setFailed]=useState(false);
+ return <section className="help-real-video">
+ <h3>Vidéo explicative · interface réelle</h3>
+ {failed ? <p className="help-footnote">La vidéo enregistrée n’est pas encore disponible. Les instructions et l’accès aux vrais écrans restent disponibles ci-dessous.</p> :
+ <><video controls playsInline preload="metadata" src={mediaBase+"guide-utilisateur.mp4"} poster={mediaBase+"home.png"} onError={()=>setFailed(true)}/><a href={mediaBase+"guide-utilisateur.mp4"} target="_blank" rel="noreferrer">Ouvrir la vidéo MP4</a></>}
+ </section>;
 }
 export default function HelpCenter({onBack,onNavigate}:{onBack:()=>void;onNavigate:(page:typeof destinations[string],guide:string)=>void}){
  const [query,setQuery]=useState("");
@@ -35,9 +49,10 @@ export default function HelpCenter({onBack,onNavigate}:{onBack:()=>void;onNaviga
  return <section className="help-center" aria-label="Centre d’aide">
  <button className="help-back" type="button" onClick={onBack}><ChevronLeft size={18}/> Accueil</button>
  <header className="help-hero"><div><span>GUIDE UTILISATEUR</span><h2>Bienvenue dans Mes Courses Téo</h2><p>Découvrez les outils de votre journée de travail, étape par étape.</p></div><BookOpen size={32} aria-hidden="true"/></header>
+ <GuideVideo/>
  <article className="help-player">
  <div className="help-player-heading"><div><small>TUTORIEL ANIMÉ · {HELP_GUIDES.length} CHAPITRES</small><h3>Prise en main de l’application</h3></div><span>{Math.floor(total/60)} min {total%60} s</span></div>
- <div className="help-stage"><DemoScreen guide={guide} step={step}/><div className="help-stage-caption"><small>CHAPITRE {index+1} / {HELP_GUIDES.length}</small><h4>{guide.title}</h4><p>{guide.steps[step]}</p><small>Illustration reconstituée · données fictives</small></div></div>
+ <div className="help-stage"><DemoScreen guide={guide} step={step}/><div className="help-stage-caption"><small>CHAPITRE {index+1} / {HELP_GUIDES.length}</small><h4>{guide.title}</h4><p>{guide.steps[step]}</p><small>Captures de l’interface réelle · données fictives</small></div></div>
  <progress max={total} value={Math.min(total,before+elapsed)} aria-label="Progression du tutoriel"/>
  <div className="help-player-controls">
  <button type="button" onClick={()=>next(-1)} disabled={index===0} aria-label="Chapitre précédent"><ChevronLeft size={20}/></button>
@@ -54,7 +69,7 @@ export default function HelpCenter({onBack,onNavigate}:{onBack:()=>void;onNaviga
  <div className="help-filters" role="group" aria-label="Catégories">{["Tous",...sectionNames].map(item=><button type="button" key={item} aria-pressed={category===item} onClick={()=>setCategory(item)}>{item}</button>)}</div>
  <div className="help-guides">{filtered.map(item=><article key={item.id} className="help-guide">
  <button type="button" className="help-guide-toggle" aria-expanded={open===item.id} onClick={()=>{setOpen(open===item.id?null:item.id);setPlaying(false)}}><div><small>{item.section}</small><b>{item.title}</b><span>{item.path}</span></div><ChevronRight size={20} className={open===item.id?"expanded":""}/></button>
- {open===item.id&&<div className="help-guide-content"><DemoScreen guide={item}/><p className="help-footnote">Illustration de l’écran — exemple, pas une capture de votre compte.</p><ol>{item.steps.map(text=><li key={text}>{text}</li>)}</ol><p className="help-tip">{item.tip}</p><button type="button" className="help-open-tool" onClick={()=>onNavigate(destinations[item.id],item.id)}>Ouvrir cette fonction <ArrowRight size={17}/></button></div>}
+ {open===item.id&&<div className="help-guide-content"><DemoScreen guide={item}/><p className="help-footnote">Captures de l’application réelle, avec un compte de démonstration.</p><ol>{item.steps.map(text=><li key={text}>{text}</li>)}</ol><p className="help-tip">{item.tip}</p><button type="button" className="help-open-tool" onClick={()=>onNavigate(destinations[item.id],item.id)}>Ouvrir cette fonction <ArrowRight size={17}/></button></div>}
  </article>)}</div>
  {filtered.length===0&&<p role="status" className="help-footnote">Aucun guide trouvé. Essayez un autre mot-clé.</p>}
  <footer className="help-footer">Mes Courses Téo · Guide de prise en main. Les exemples de montants et dates ne sont pas des tarifs ou échéances officiels.</footer>
