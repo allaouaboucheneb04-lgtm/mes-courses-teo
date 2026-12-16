@@ -5,6 +5,11 @@ import VehicleInspectionReceipt, { printableLines } from "@/components/vehicle-i
 import { browserSupportsBLEPrinting, printMPTIIInBrowser } from "@/lib/mptii-web-bluetooth";
 import {
   INSPECTION_GROUPS,
+  OFFICIAL_CHECKS,
+  optionalOfficialCheck,
+  officialStatusLabel,
+  type OfficialCheck,
+  type OfficialNotice,
   inspectionDefectLabels,
   inspectionIssues,
   newInspectionDraft,
@@ -104,6 +109,18 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
     if (error) setError("");
   };
 
+  const updateOfficial = (key: string, patch: Partial<OfficialCheck>) => {
+    setDraft(current => {
+      const officialChecks = { ...current.officialChecks, [key]: { observation: "", ...current.officialChecks?.[key], ...patch } };
+      return { ...current, officialChecks, defects: OFFICIAL_CHECKS.filter(check => officialChecks[check.key]?.status === "defaut").map(check => check.key), confirmed: false };
+    });
+    setError("");
+  };
+  const updateNotice = (key: keyof OfficialNotice, value: string) => {
+    setDraft(current => ({ ...current, officialNotice: { ownerName: "", attestation: "", date: "", driverSignature: "", signatureDate: "", transmission: "", transmissionDate: "", ...current.officialNotice, [key]: value }, confirmed: false }));
+    setError("");
+  };
+
   const reset = () => {
     const { date, time } = localDateTime();
     const previous = history[0];
@@ -128,7 +145,7 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
 
   const edit = (record: VehicleInspection) => {
     const { id, createdAt, updatedAt, ...values } = record;
-    setDraft(values);
+    setDraft({ ...values, confirmed: false });
     setEditingId(id);
     setError("");
     setMode("new");
@@ -149,6 +166,7 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
     const stamp = new Date().toISOString();
     const record: VehicleInspection = {
       ...draft,
+      ...(draft.officialChecks ? { defects: OFFICIAL_CHECKS.filter(check => draft.officialChecks?.[check.key]?.status === "defaut").map(check => check.key) } : {}),
       driverName: draft.driverName.trim(),
       permitNumber: draft.permitNumber.trim(),
       plate: draft.plate.trim().toUpperCase(),
@@ -193,6 +211,7 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
   const latest = history[0];
   const todayCount = localToday ? history.filter(record => record.date === localToday).length : 0;
   const checkpointCount = INSPECTION_GROUPS.reduce((sum, group) => sum + group.checks.length, 0);
+  const officialCount = OFFICIAL_CHECKS.filter(check => !!draft.officialChecks?.[check.key]?.status).length;
   const issueCount = inspectionIssues(draft);
 
   return (
@@ -205,8 +224,8 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
           </div>
           <span className="inspection-hero-icon" aria-hidden="true">✓</span>
         </div>
-        <p>Remplissez la vérification avant le départ. Cochez uniquement les éléments présentant une défectuosité.</p>
-        <small>Adaptation numérique de la feuille fournie — à comparer aux exigences applicables et au formulaire officiel.</small>
+        <p>Effectuez la vérification avant le départ. Indiquez la conformité réelle de chaque élément.</p>
+        <small>Adaptation de la grille du Québec — articles 55 et 65. Les anciennes fiches conservent leur format.</small>
       </header>
 
       <div className="inspection-record inspection-overview" aria-label="Résumé des vérifications">
@@ -240,7 +259,7 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
       {mode === "new" ? (
         <form className="inspection-form" onSubmit={save}>
           <div className="inspection-section-heading">
-            <h3>{editingId ? "Corriger une vérification enregistrée" : "Informations avant le départ"}</h3>
+            <h3>{editingId ? "Corriger une vérification enregistrée" : "Partie A : identification"}</h3>
             <p>Les champs marqués * sont nécessaires à l’enregistrement.</p>
           </div>
           {!editingId && latest && <div className="inspection-record" style={{ marginBottom: 14 }}>
@@ -269,22 +288,51 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
               <input value={draft.plate} maxLength={20} required autoCapitalize="characters"
                 onChange={(e) => update("plate", e.target.value)} />
             </label>
+            <label>N° de l’accessoire gouvernemental
+              <input value={draft.governmentAccessory} maxLength={50}
+                onChange={(e) => update("governmentAccessory", e.target.value)} />
+            </label>
+          </div>
+          <div className="inspection-section-heading"><h3>Partie B : vérification</h3></div>
+          <div className="inspection-grid">
             <label>Odomètre (km) *
               <input type="number" min="0" max="9999999" step="1" inputMode="numeric"
                 value={draft.odometer} required
                 onChange={(e) => update("odometer", e.target.value)} />
             </label>
-            <label>N° de l’accessoire gouvernemental
-              <input value={draft.governmentAccessory} maxLength={50}
-                onChange={(e) => update("governmentAccessory", e.target.value)} />
-            </label>
-            <label>Charge de la batterie (%) — si électrique
+            <label>12 · État de la charge (%) — si électrique
               <input type="number" min="0" max="100" step="1" inputMode="numeric"
                 value={draft.batteryPercent} placeholder="Ex. 85"
                 onChange={(e) => update("batteryPercent", e.target.value)} />
             </label>
           </div>
 
+          {draft.officialChecks ? <>
+            <div className="inspection-section-heading">
+              <h3>Grille de vérification</h3>
+              <p>Choisissez « Conforme » uniquement après contrôle. « Sans objet » est réservé aux équipements non applicables. Une observation est obligatoire pour chaque défaut.</p>
+              <a href="https://www.transports.gouv.qc.ca/fr/entreprises-partenaires/trpa/Documents/trpa/Grille_taxis_Impression.pdf" target="_blank" rel="noreferrer">Consulter la grille du Québec</a>
+            </div>
+            <div className="inspection-defect-summary" role="status"><span className={officialCount === OFFICIAL_CHECKS.length ? "no-defects" : "with-defects"}>{officialCount} / {OFFICIAL_CHECKS.length} points renseignés</span></div>
+            <div className="inspection-official-grid">
+              {OFFICIAL_CHECKS.map(check => {
+                const entry = draft.officialChecks?.[check.key];
+                return <fieldset className="inspection-official-row" key={check.key}>
+                  <legend>{check.number} · {check.label}</legend>
+                  <div className="inspection-official-options">
+                    {(["conforme", "defaut", ...(optionalOfficialCheck(check.key) ? ["na"] : [])] as OfficialCheck["status"][]).map(status => status && <label key={status} className={entry?.status === status ? "selected " + status : ""}>
+                      <input type="radio" name={"official-" + check.key} checked={entry?.status === status} onChange={() => updateOfficial(check.key, { status })} />
+                      {officialStatusLabel(status)}
+                    </label>)}
+                  </div>
+                  <label className="inspection-official-observation">Observation ou action réalisée{entry?.status === "defaut" ? " *" : ""}
+                    <textarea rows={2} maxLength={500} value={entry?.observation || ""} onChange={e => updateOfficial(check.key, { observation: e.target.value })} />
+                  </label>
+                </fieldset>;
+              })}
+            </div>
+          </> : <>
+            <p className="inspection-warning">Ancienne grille : les cases cochées représentent les défauts, comme lors de l’enregistrement initial.</p>
           <div className="inspection-section-heading">
             <h3>Points à vérifier · {checkpointCount} éléments</h3>
             <p><strong>Ne cochez que les éléments défectueux.</strong> Si aucun défaut n’est constaté, laissez les cases vides.</p>
@@ -313,11 +361,12 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
             ))}
           </div>
 
+          </>}
           <div className="inspection-section-heading">
             <h3>État du véhicule et remarques</h3>
           </div>
           <div className="inspection-grid">
-            <label className="inspection-full">Description des défectuosités {draft.defects.length > 0 ? "*" : ""}
+            <label className="inspection-full">Description générale des défectuosités {!draft.officialChecks && draft.defects.length > 0 ? "*" : ""}
               <textarea rows={3} maxLength={1500} value={draft.defectDescription}
                 placeholder="Décrivez les défauts constatés, le moment et les mesures prises."
                 onChange={(e) => update("defectDescription", e.target.value)} />
@@ -350,6 +399,19 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
                 onChange={(e) => update("missingEquipment", e.target.value)} />
             </label>
           </div>
+          {draft.officialChecks && draft.defects.length > 0 && <section className="inspection-official-notice">
+            <div className="inspection-section-heading"><h3>Avis de défectuosité mécanique (art. 59)</h3><p>Les défauts et observations ci-dessus sont repris dans le rapport. Renseignez les informations réelles de l’avis et sa transmission.</p></div>
+            <div className="inspection-grid">
+              <label>Nom du propriétaire<input value={draft.officialNotice?.ownerName || ""} onChange={e => updateNotice("ownerName", e.target.value)} /></label>
+              <label>N° d’attestation<input value={draft.officialNotice?.attestation || ""} onChange={e => updateNotice("attestation", e.target.value)} /></label>
+              <label>Date de l’avis<input type="date" value={draft.officialNotice?.date || ""} onChange={e => updateNotice("date", e.target.value)} /></label>
+              <label>Signature saisie du chauffeur<input value={draft.officialNotice?.driverSignature || ""} onChange={e => updateNotice("driverSignature", e.target.value)} /></label>
+              <label>Date de signature<input type="date" value={draft.officialNotice?.signatureDate || ""} onChange={e => updateNotice("signatureDate", e.target.value)} /></label>
+              <label>Date de transmission<input type="date" value={draft.officialNotice?.transmissionDate || ""} onChange={e => updateNotice("transmissionDate", e.target.value)} /></label>
+              <label className="inspection-full">Référence de la preuve de transmission au propriétaire / répondant (si applicable)<textarea rows={2} value={draft.officialNotice?.transmission || ""} onChange={e => updateNotice("transmission", e.target.value)} /></label>
+            </div>
+            <p className="inspection-warning">L’application ne transmet pas automatiquement l’avis. Conservez la preuve réelle. Ne prenez pas la route avec une défectuosité majeure.</p>
+          </section>}
           <div className="inspection-signature">
             <label>Nom du chauffeur (signature saisie) *
               <input value={draft.signature} maxLength={100}
@@ -471,7 +533,7 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
                       </dl>
                       <div className="inspection-report-checklist">
                         <h4>Détail des éléments vérifiés</h4>
-                        <p>Case cochée = anomalie signalée. Case non cochée = aucune anomalie cochée (sans certification mécanique).</p>
+                        {record.officialChecks ? <><p>Grille Québec : résultats déclarés par le chauffeur.</p><ul className="inspection-official-history">{OFFICIAL_CHECKS.map(check => <li key={check.key}><strong>{check.number} · {check.label}</strong><span>{officialStatusLabel(record.officialChecks?.[check.key]?.status)}</span>{record.officialChecks?.[check.key]?.observation && <small>{record.officialChecks[check.key].observation}</small>}</li>)}</ul></> : <><p>Case cochée = anomalie signalée. Case non cochée = aucune anomalie cochée (sans certification mécanique).</p>
                         {INSPECTION_GROUPS.map((group) => (
                           <div key={group.title} className="inspection-report-check-group">
                             <h5>{group.title}</h5>
@@ -487,7 +549,7 @@ export default function VehicleInspectionPage({ inspections, accountName, onSave
                               })}
                             </ul>
                           </div>
-                        ))}
+                        ))}</>}
                       </div>
                     </details>
                     <div className="inspection-record-actions" style={{ flexWrap: "wrap" }}>
