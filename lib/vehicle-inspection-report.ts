@@ -30,14 +30,14 @@ function officialPrintableLines(record: VehicleInspection): InspectionReceiptLin
     { text: "PARTIE B : VÉRIFICATION", kind: "heading" },
     { text: "Odomètre : " + record.odometer + " km" },
     { text: "12 Charge : " + (record.batteryPercent ? record.batteryPercent + " %" : "Non renseignée / sans objet") },
-    { text: "[C] Conforme · [D] Défaut · [S] Sans objet · [?] Non renseigné", kind: "small" },
+    { text: "[✔] Conforme · [✖] Non conforme · [S/O] Sans objet · [?] Non renseigné", kind: "small" },
   ];
   const statuses = record.officialChecks || {};
   for (const check of OFFICIAL_CHECKS) {
     const entry = statuses[check.key];
-    const code = entry?.status === "conforme" ? "C" : entry?.status === "defaut" ? "D" : entry?.status === "na" ? "S" : "?";
+    const code = entry?.status === "conforme" ? "✔" : entry?.status === "defaut" ? "✖" : entry?.status === "na" ? "S/O" : "?";
     if (check.key === "qc-13a") lines.push({ text: "AUTOMOBILE ADAPTÉE SEULEMENT", kind: "heading" });
-    lines.push({ text: "[" + code + "] " + check.number + " " + check.label, kind: code === "D" || code === "?" ? "bold" : undefined });
+    lines.push({ text: "[" + code + "] " + check.number + " " + check.label, kind: code === "✖" || code === "?" ? "bold" : undefined });
     if (entry?.observation?.trim()) lines.push({ text: "Obs./action : " + entry.observation.trim() });
   }
   lines.push(
