@@ -5707,3 +5707,74 @@ body:has(.photo-save-bar) .shell { padding-bottom: 210px; }
 .vehicle-inspection-page .inspection-official-history li { display:grid; grid-template-columns: minmax(0,1fr) auto; gap:6px; padding:8px; border-bottom:1px solid #d9e5e5; font-size:12px; }
 .vehicle-inspection-page .inspection-official-history li small { grid-column:1/-1; overflow-wrap:anywhere; }
 .vehicle-inspection-page .inspection-official-notice { margin-top:20px; padding:12px; border:1px solid #ddb89f; border-radius:12px; }
+
+
+/* Rapport pleine page : lisible à l’écran, en PDF et sur papier Lettre/A4. */
+.inspection-document { box-sizing:border-box; width:100%; background:#fff; color:#162d34; font-family:Arial,Helvetica,sans-serif; font-size:12px; line-height:1.35; text-align:left; overflow-wrap:anywhere; }
+.inspection-document-header { border-top:4px solid #075d61; padding:10px 0 8px; border-bottom:1px solid #a8bdc1; }
+.inspection-document-brand { color:#075d61; font-weight:800; font-size:10px; letter-spacing:.065em; }
+.inspection-document-brand span { color:#52656a; font-weight:500; }
+.inspection-document h1 { font-size:21px; font-weight:800; line-height:1.2; margin:6px 0 4px; color:#123b43; }
+.inspection-document-header p { margin:3px 0; font-size:11px; color:#41595e; }
+.inspection-document-reference { font-weight:700; }
+.inspection-document section { margin:12px 0 0; }
+.inspection-document h2 { font-size:13px; color:#123b43; border-bottom:1px solid #94b4b7; margin:0 0 6px; padding:5px 0; font-weight:800; }
+.inspection-document-facts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border:1px solid #bdcdcf; margin:0; }
+.inspection-document-facts > div { min-width:0; padding:5px 8px; border-bottom:1px solid #dce4e5; border-right:1px solid #dce4e5; }
+.inspection-document-facts dt { color:#50686e; font-size:10px; font-weight:600; margin:0 0 2px; }
+.inspection-document-facts dd { font-weight:700; margin:0; font-size:12px; white-space:pre-wrap; }
+.inspection-document-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:6px; }
+.inspection-document-observations { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.inspection-document-table { border-collapse:collapse; table-layout:fixed; width:100%; font-size:11px; margin:6px 0 0; }
+.inspection-document-table .inspection-doc-number { width:6%; }
+.inspection-document-table .inspection-doc-element { width:38%; }
+.inspection-document-table .inspection-doc-status { width:18%; }
+.inspection-document-table th,.inspection-document-table td { padding:4px 6px; border:1px solid #aebfc3; vertical-align:top; text-align:left; overflow-wrap:anywhere; white-space:pre-wrap; }
+.inspection-document-table th { font-weight:800; color:#123b43; background:#e9f1f1; }
+.inspection-document-table td:nth-child(3) { font-weight:700; }
+.inspection-document .inspection-doc-defect { font-weight:900; color:#932d1f; }
+.inspection-document-note { font-size:10px; margin:5px 0; color:#465c63; }
+.inspection-document-notice ul { margin:6px 0; padding-left:20px; }
+.inspection-document-notice li { margin:4px 0; white-space:pre-wrap; }
+.inspection-document footer { border-top:1px solid #aebfc3; margin-top:12px; padding-top:6px; font-size:9px; color:#465c63; }
+@media screen {
+  .inspection-print-mode { display:flex; gap:5px; padding:3px; margin-bottom:8px; border-radius:10px; background:#eaf1f1; }
+  .inspection-print-mode button { flex:1; min-height:44px; border:0; border-radius:8px; font-size:13px; font-weight:750; background:transparent; color:#35575b; }
+  .inspection-print-mode button[aria-pressed="true"] { color:#fff; background:#075d61; }
+  .inspection-document-format { margin:4px 0!important; }
+  .inspection-document-preview .inspection-document { max-width:720px; min-width:0; margin:auto; padding:14px; box-shadow:0 3px 12px #16363826; }
+  .inspection-document-preview .inspection-document-table { font-size:10px; }
+  .inspection-document-preview .inspection-document-table th,.inspection-document-preview .inspection-document-table td { padding:4px 3px; }
+  @media (max-width:440px) {
+    .inspection-document-preview .inspection-document { padding:9px; }
+    .inspection-document-preview .inspection-document h1 { font-size:18px; }
+    .inspection-document-preview .inspection-document-facts { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .inspection-document-preview .inspection-document-table .inspection-doc-status { width:23%; }
+    .inspection-document-preview .inspection-document-table .inspection-doc-element { width:35%; }
+  }
+}
+@media print {
+  /* The print target is a direct child of body: remove app/modal layout, not just visibility. */
+  body.inspection-print-open > :not(.inspection-receipt-print-area) { display:none!important; }
+  body.inspection-print-open { overflow:visible!important; height:auto!important; min-height:0!important; }
+  html:has(body.inspection-print-open) { overflow:visible!important; height:auto!important; min-height:0!important; }
+  body.inspection-print-open > .inspection-receipt-print-area { position:static!important; inset:auto!important; }
+  body.inspection-print-open > .inspection-full-page-print { width:100%!important; max-width:100%!important; margin:0 auto!important; padding:10mm 11mm!important; box-sizing:border-box; }
+  .inspection-full-page-print .inspection-document { color:#000!important; font-size:9pt; line-height:1.2; max-width:194mm; margin:auto; }
+  .inspection-full-page-print .inspection-document-header { border-top:2pt solid #222; padding:5pt 0 4pt; }
+  .inspection-full-page-print .inspection-document h1 { font-size:16pt; }
+  .inspection-full-page-print .inspection-document h2 { font-size:10pt; padding:3pt 0; margin-bottom:3pt; break-after:avoid; border-color:#444; }
+  .inspection-full-page-print .inspection-document section { margin-top:6pt; }
+  .inspection-full-page-print .inspection-document * { color:#000!important; text-shadow:none!important; }
+  .inspection-full-page-print .inspection-document-facts { border-color:#777; }
+  .inspection-full-page-print .inspection-document-facts > div { padding:3pt 5pt; border-color:#aaa; break-inside:avoid; }
+  .inspection-full-page-print .inspection-document-facts dt { font-size:7.5pt; }
+  .inspection-full-page-print .inspection-document-facts dd { font-size:9pt; }
+  .inspection-full-page-print .inspection-document-table { font-size:8.5pt; margin-top:4pt; }
+  .inspection-full-page-print .inspection-document-table th,.inspection-full-page-print .inspection-document-table td { padding:2.5pt 4pt; border-color:#777; }
+  .inspection-full-page-print .inspection-document-table th { background:#eee!important; }
+  .inspection-full-page-print .inspection-document-table thead { display:table-header-group; }
+  .inspection-full-page-print .inspection-document-table tr { break-inside:avoid; page-break-inside:avoid; }
+  .inspection-full-page-print .inspection-document-signature { break-inside:avoid; }
+  .inspection-full-page-print .inspection-document-note,.inspection-full-page-print .inspection-document footer { font-size:7.5pt; }
+}
