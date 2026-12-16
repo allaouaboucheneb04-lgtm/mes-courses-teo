@@ -47,6 +47,7 @@ type Props = {
   renewals: TaxiRenewal[];
   renewalDate: string;
   onRenewals: () => void;
+  onHelp: () => void;
   onHistory: () => void;
   onStatistics: () => void;
   onSettings: () => void;
@@ -75,7 +76,7 @@ const niceTickStep = (interval: number) => {
 
 export default function HomeDashboard({
   currentDate, days, previousDays, dayRides, periodRides, periodExpenses, periodSettings, goalsEnabled, weekGross, weekFees,
-  weekNet, onAdd, onExpenses, onInspection, renewals, renewalDate, onRenewals, onHistory, onStatistics, onSettings
+  weekNet, onAdd, onExpenses, onInspection, renewals, renewalDate, onRenewals, onHelp, onHistory, onStatistics, onSettings
 }: Props) {
   const upcomingRenewals = renewalAlerts(renewals, renewalDate);
   const today = days.find(day => day.date === currentDate) ?? {
@@ -268,6 +269,7 @@ export default function HomeDashboard({
           <ClipboardCheck size={23} aria-hidden="true" /><span>Vérification sommaire</span><ArrowRight size={17} aria-hidden="true" />
         </button>
         <button type="button" className="home-action-inspection" onClick={onRenewals}><Bell size={23} aria-hidden="true"/><span>Renouvellements taxi</span><ArrowRight size={17} aria-hidden="true"/></button>
+        <button type="button" className="home-action-inspection" onClick={onHelp}><ClipboardList size={23} aria-hidden="true"/><span>Guide utilisateur</span><ArrowRight size={17} aria-hidden="true"/></button>
       </div>
 
       <article className="home-week-card">
