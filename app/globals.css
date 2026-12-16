@@ -5654,3 +5654,38 @@ body:has(.photo-save-bar) .shell { padding-bottom: 210px; }
     min-height: 48px;
   }
 }
+
+
+/* Ticket thermique — aperçu fidèle à l'image exportée, commandes iPhone. */
+@media screen {
+  .inspection-receipt-panel { max-height: 96dvh; }
+  .inspection-receipt-header { padding: 12px 16px; align-items: center; }
+  .inspection-receipt-header h3 { font-size: 18px; }
+  .inspection-receipt-header .inspection-receipt-close { min-width: 44px; min-height: 44px; }
+  .inspection-receipt-controls { padding: 9px 14px 6px; }
+  .inspection-receipt-options { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .inspection-receipt-printer { min-width: 0; display: grid; gap: 3px; }
+  .inspection-receipt-printer strong { font-size: 14px; color: #123c41; }
+  .inspection-receipt-printer small { font-size: 11px; color: #536a70; }
+  .inspection-receipt-widths { display: flex; flex-shrink: 0; gap: 3px; padding: 3px; border-radius: 11px; background: #eaf1f1; }
+  .inspection-receipt-widths button { min-height: 44px; padding: 7px 9px; border: 0; border-radius: 8px; background: transparent; color: #35575b; font-size: 12px; font-weight: 750; }
+  .inspection-receipt-widths button[aria-pressed="true"] { color: #fff; background: #075d61; }
+  .inspection-receipt-preview-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: #526c70; }
+  .inspection-receipt-preview-bar button { min-height: 44px; border: 0; padding: 6px 8px; background: transparent; color: #075d61; font-weight: 800; font-size: 12px; }
+  .inspection-receipt-preview { background: #e6eeee; padding: 14px 10px; min-height: 100px; text-align: left; }
+  .inspection-receipt-raster { display: block; height: auto; margin: 0 auto; background: #fff; box-shadow: 0 3px 12px #16363826; }
+  .receipt-width-58 .inspection-receipt-raster { width: min(100%, 300px); }
+  .receipt-width-80 .inspection-receipt-raster { width: min(100%, 420px); }
+  .receipt-width-58.is-zoomed .inspection-receipt-raster { width: 384px; max-width: none; margin: 0; }
+  .receipt-width-80.is-zoomed .inspection-receipt-raster { width: 576px; max-width: none; margin: 0; }
+  .inspection-receipt-buttons { grid-template-columns: repeat(2,minmax(0,1fr)); padding-top: 8px; gap: 7px; }
+  .inspection-receipt-buttons .inspection-receipt-primary { grid-column: 1 / -1; background: #075d61; color: #fff; font-size: 15px; }
+  .inspection-receipt-buttons .inspection-receipt-relay-note { grid-column: 1 / -1; font-size: 11px; color: #586c70; line-height: 1.4; }
+  .inspection-receipt-buttons .inspection-receipt-primary:disabled { color: #40585c; background: #e4ecec; border-color: #cad7d9; opacity: 1; }
+  .inspection-receipt-buttons .inspection-receipt-native { background: #fff; border-color: #b9d0d0; }
+}
+@media print {
+  .inspection-receipt-print-area .inspection-receipt-line { margin-bottom: .6mm; line-height: 1.2; }
+  .inspection-receipt-print-area .inspection-receipt-line.heading { border-top: .25mm solid #000; padding-top: .8mm; margin-top: .7mm; }
+  .inspection-receipt-print-area hr { margin: 1mm 0; }
+}
