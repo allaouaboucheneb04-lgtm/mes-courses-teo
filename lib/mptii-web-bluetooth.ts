@@ -53,6 +53,10 @@ export function browserSupportsBLEPrinting() {
 
 function normalizeAscii(text: string) {
   return (text
+    // ASCII-only firmware: retain distinct pass/fail markers rather than printing "?".
+    .replace(/[✔✓]/g, "V")
+    .replace(/[✖✗×]/g, "X")
+    .replace(/\uFE0F/g, "")
     .replace(/œ/g, "oe")
     .replace(/Œ/g, "OE")
     .replace(/[‘’]/g, "'")
