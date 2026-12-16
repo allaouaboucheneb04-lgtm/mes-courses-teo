@@ -32,6 +32,8 @@ import VehicleInspectionPage from "@/components/vehicle-inspection-page";
 import type { VehicleInspection } from "@/lib/vehicle-inspection";
 import StatisticsPage from "@/components/statistics-page";
 import HomeDashboard from "@/components/home-dashboard";
+import TaxiRenewalsPage from "@/components/taxi-renewals-page";
+import { normalizeRenewals, type TaxiRenewal } from "@/lib/taxi-renewals";
 import { House, ListOrdered, BadgeCheck, LayoutGrid, Plus, BarChart3, ShieldCheck, ReceiptText, Settings2, ClipboardCheck, ChevronRight, Mic } from "lucide-react";
 import DateRangePicker, { DateRangeField } from "@/components/date-range-picker";
 import SharedPayroll from "@/components/shared-payroll";
@@ -652,6 +654,7 @@ export default function Home() {
     [courses, setCourses] = useState<Course[]>([]),
     [expenses, setExpenses] = useState<TaxiExpense[]>([]),
     [inspections, setInspections] = useState<VehicleInspection[]>([]),
+    [renewals, setRenewals] = useState<TaxiRenewal[]>([]),
     [loaded, setLoaded] = useState(false),
     [notice, setNotice] = useState("");
   const [payView, setPayView] = useState<"statements" | "courses">("statements");
@@ -685,8 +688,17 @@ export default function Home() {
   const [newPaymentRate, setNewPaymentRate] = useState("");
   const [newPaymentError, setNewPaymentError] = useState("");
   const [mobilePage, setMobilePage] = useState<
-    "home" | "more" | "add" | "history" | "expenses" | "sev" | "pay" | "settings" | "statistics" | "inspection"
+    "home" | "more" | "add" | "history" | "expenses" | "sev" | "pay" | "settings" | "statistics" | "inspection" | "renewals"
   >("home");
+  const [renewalToday, setRenewalToday] = useState(today);
+  useEffect(() => {
+    const refresh = () => setRenewalToday(today());
+    refresh();
+    const timer = window.setInterval(refresh, 60000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus",refresh); document.removeEventListener("visibilitychange",refresh); };
+  }, []);
   const [expenseEditingId, setExpenseEditingId] = useState<string | null>(null);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -757,10 +769,10 @@ export default function Home() {
   const [syncConflict, setSyncConflict] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncRetry, setSyncRetry] = useState(0);
-  type DriverData = { courses: Course[]; expenses: TaxiExpense[]; settings: AppSettings; payStatements: PayStatement[]; inspections: VehicleInspection[] };
+  type DriverData = { courses: Course[]; expenses: TaxiExpense[]; settings: AppSettings; payStatements: PayStatement[]; inspections: VehicleInspection[]; renewals: TaxiRenewal[] };
   const baseline = useRef<DriverData | null>(null);
-  const liveData = useRef<DriverData>({ courses, expenses, settings, payStatements, inspections });
-  liveData.current = { courses, expenses, settings, payStatements, inspections };
+  const liveData = useRef<DriverData>({ courses, expenses, settings, payStatements, inspections, renewals });
+  liveData.current = { courses, expenses, settings, payStatements, inspections, renewals };
   const saving = useRef(false);
   const syncOwner = useRef(user?.uid);
   syncOwner.current = user?.uid;
@@ -770,10 +782,11 @@ export default function Home() {
     settings: { ...DEFAULT_SETTINGS, ...(remote.settings || {}), customPaymentMethods: normalizeCustomPaymentMethods(remote.settings?.customPaymentMethods), customPaymentFees: normalizeCustomPaymentFees(remote.settings?.customPaymentFees) },
     payStatements: Array.isArray(remote.payStatements) ? remote.payStatements : [],
     inspections: Array.isArray(remote.inspections) ? remote.inspections : [],
+    renewals: normalizeRenewals(remote.renewals),
   });
   const applyData = (data: DriverData) => {
     liveData.current = data;
-    setCourses(data.courses); setExpenses(data.expenses); setSettings(data.settings); setPayStatements(data.payStatements); setInspections(data.inspections);
+    setCourses(data.courses); setExpenses(data.expenses); setSettings(data.settings); setPayStatements(data.payStatements); setInspections(data.inspections); setRenewals(data.renewals);
   };
 
   // A true same-field conflict cannot be fixed by retrying. The driver must
@@ -972,7 +985,7 @@ export default function Home() {
       }
     }, 500);
     return () => window.clearTimeout(timer);
-  }, [courses, expenses, settings, payStatements, inspections, loaded, user, syncRetry, syncConflict]);
+  }, [courses, expenses, settings, payStatements, inspections, renewals, loaded, user, syncRetry, syncConflict]);
   useEffect(() => {
     const retry = () => setSyncRetry(value => value + 1);
     window.addEventListener("online", retry);
@@ -2421,7 +2434,7 @@ export default function Home() {
         </div>
         <details className="more-navigation" onKeyDown={event=>{if(event.key === "Escape")event.currentTarget.open=false;}}>
           <summary aria-label="Autres pages">☰ Plus</summary>
-          <nav aria-label="Autres pages">{([{id:"statistics",label:"📊 Statistiques"},{id:"sev",label:"☑ SEV"},{id:"inspection",label:"🚕 Vérification sommaire"},{id:"expenses",label:"🧾 Dépenses"},{id:"settings",label:"⚙ Réglages"}] as const).map(item=><button type="button" key={item.id} aria-current={mobilePage===item.id?"page":undefined} onClick={event=>{setMobilePage(item.id);setEditingId(null);if(item.id === "settings")setTab("settings");const menu=event.currentTarget.closest("details");if(menu)menu.open=false;window.scrollTo({top:0,behavior:"smooth"});}}>{item.label}</button>)}</nav>
+          <nav aria-label="Autres pages">{([{id:"statistics",label:"📊 Statistiques"},{id:"sev",label:"☑ SEV"},{id:"inspection",label:"🚕 Vérification sommaire"},{id:"renewals",label:"🔔 Renouvellements taxi"},{id:"expenses",label:"🧾 Dépenses"},{id:"settings",label:"⚙ Réglages"}] as const).map(item=><button type="button" key={item.id} aria-current={mobilePage===item.id?"page":undefined} onClick={event=>{setMobilePage(item.id);setEditingId(null);if(item.id === "settings")setTab("settings");const menu=event.currentTarget.closest("details");if(menu)menu.open=false;window.scrollTo({top:0,behavior:"smooth"});}}>{item.label}</button>)}</nav>
         </details>
       </header>
       {syncError && <section className="error-box sync-alert" role="alert">
@@ -2447,6 +2460,10 @@ export default function Home() {
       </section>}
       <div className={`shell page-${mobilePage} tab-${tab}`}>
         {mobilePage === "statistics" && <StatisticsPage courses={courses.map(course=>({...course,serviceFee:serviceFee(course,settings),airportFee:course.type === "taxi" && course.taxiCategory === "aeroport" ? settings.airportFee : 0}))} today={today()} dailyGoals={settings.dailyGoals} goalsEnabled={settings.dailyGoalEnabled} onSettings={()=>{setMobilePage("settings");setTab("settings");window.scrollTo({top:0,behavior:"smooth"});}} />}
+        {mobilePage === "renewals" && <TaxiRenewalsPage renewals={renewals} currentDate={renewalToday}
+          onSave={record => setRenewals(current => current.some(item=>item.id===record.id) ? current.map(item=>item.id===record.id?record:item) : [...current,record])}
+          onDelete={id=>setRenewals(current=>current.filter(item=>item.id!==id))}
+          onBack={()=>{setMobilePage("home");window.scrollTo({top:0,behavior:"smooth"});}} />}
         {mobilePage === "inspection" && (
           <VehicleInspectionPage
             inspections={inspections}
@@ -2476,6 +2493,9 @@ export default function Home() {
             onAdd={() => {setMobilePage("add");setTab("taxi");setEditingId(null);scrollToAddSection();}}
             onExpenses={() => {setMobilePage("expenses");window.scrollTo({top:0,behavior:"smooth"});}}
             onInspection={() => {setMobilePage("inspection");setEditingId(null);window.scrollTo({top:0,behavior:"smooth"});}}
+            renewals={renewals}
+            renewalDate={renewalToday}
+            onRenewals={()=>{setMobilePage("renewals");setEditingId(null);window.scrollTo({top:0,behavior:"smooth"});}}
             onHistory={() => {setMobilePage("history");setTab("taxi");window.scrollTo({top:0,behavior:"smooth"});}}
             onStatistics={() => {setMobilePage("statistics");window.scrollTo({top:0,behavior:"smooth"});}}
             onSettings={() => {setMobilePage("settings");setTab("settings");window.scrollTo({top:0,behavior:"smooth"});}}
@@ -2490,6 +2510,7 @@ export default function Home() {
                 {id:"sev",label:"SEV",hint:"Courses et redevances",Icon:ShieldCheck},
                 {id:"expenses",label:"Dépenses",hint:"Suivi des coûts",Icon:ReceiptText},
                 {id:"inspection",label:"Vérification véhicule",hint:"Inspection sommaire",Icon:ClipboardCheck},
+                {id:"renewals",label:"Renouvellements taxi",hint:"Échéances et alertes",Icon:ClipboardCheck},
                 {id:"settings",label:"Réglages",hint:"Tarifs et compte",Icon:Settings2},
               ] as const).map(item => (
                 <button key={item.id} type="button" onClick={() => {
@@ -4947,7 +4968,7 @@ export default function Home() {
         <button type="button" className={mobilePage === "pay" ? "selected" : ""} aria-current={mobilePage === "pay" ? "page" : undefined} onClick={() => {setMobilePage("pay");setEditingId(null);setTab("paie");setPayView("statements");window.scrollTo({top:0,behavior:"smooth"});}}>
           <BadgeCheck size={23}/><span>Paie</span>
         </button>
-        <button type="button" className={["more","statistics","sev","expenses","inspection","settings"].includes(mobilePage) ? "selected" : ""} aria-current={mobilePage === "more" ? "page" : undefined} onClick={() => {setMobilePage("more");window.scrollTo({top:0,behavior:"smooth"});}}>
+        <button type="button" className={["more","statistics","sev","expenses","inspection","renewals","settings"].includes(mobilePage) ? "selected" : ""} aria-current={mobilePage === "more" ? "page" : undefined} onClick={() => {setMobilePage("more");window.scrollTo({top:0,behavior:"smooth"});}}>
           <LayoutGrid size={23}/><span>Plus</span>
         </button>
       </nav>

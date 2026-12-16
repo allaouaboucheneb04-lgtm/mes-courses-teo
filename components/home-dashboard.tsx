@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import DateRangePicker from "@/components/date-range-picker";
 import { homePeriodBounds, summarizeHomePeriod, type HomePeriod, type HomePeriodRide, type HomePeriodExpense } from "@/lib/home-period";
-import { ArrowRight, CarFront, ChartNoAxesCombined, ChevronDown, ClipboardCheck, ClipboardList, Plus, ReceiptText, Target, Wallet } from "lucide-react";
+import {renewalAlerts, type TaxiRenewal} from "@/lib/taxi-renewals";
+import { ArrowRight, Bell, CarFront, ChartNoAxesCombined, ChevronDown, ClipboardCheck, ClipboardList, Plus, ReceiptText, Target, Wallet } from "lucide-react";
 
 const money = (value: number) => new Intl.NumberFormat("fr-CA", {
   style: "currency", currency: "CAD"
@@ -43,6 +44,9 @@ type Props = {
   onAdd: () => void;
   onExpenses: () => void;
   onInspection: () => void;
+  renewals: TaxiRenewal[];
+  renewalDate: string;
+  onRenewals: () => void;
   onHistory: () => void;
   onStatistics: () => void;
   onSettings: () => void;
@@ -71,8 +75,9 @@ const niceTickStep = (interval: number) => {
 
 export default function HomeDashboard({
   currentDate, days, previousDays, dayRides, periodRides, periodExpenses, periodSettings, goalsEnabled, weekGross, weekFees,
-  weekNet, onAdd, onExpenses, onInspection, onHistory, onStatistics, onSettings
+  weekNet, onAdd, onExpenses, onInspection, renewals, renewalDate, onRenewals, onHistory, onStatistics, onSettings
 }: Props) {
+  const upcomingRenewals = renewalAlerts(renewals, renewalDate);
   const today = days.find(day => day.date === currentDate) ?? {
     date: currentDate, gross: 0, tips: 0, fees: 0, net: 0, count: 0
   };
@@ -213,6 +218,11 @@ export default function HomeDashboard({
         }}
       />
 
+      {upcomingRenewals.length>0 && <aside className={"home-renewal-alert "+(upcomingRenewals.some(item=>item.level==="overdue")?"urgent":"")} aria-label="Alertes de renouvellement">
+        <div className="home-renewal-alert-heading"><Bell size={21} aria-hidden="true"/><strong>{upcomingRenewals.length} échéance(s) à surveiller</strong></div>
+        {upcomingRenewals.slice(0,3).map(item=><div className="home-renewal-alert-row" key={item.id}><span>{item.title}</span><strong>{item.label}</strong></div>)}
+        <button type="button" onClick={onRenewals}>Voir toutes les échéances <ArrowRight size={16}/></button>
+      </aside>}
       <article className="home-today-card">
         <div className="home-today-main">
           <div className="home-today-income">
@@ -257,6 +267,7 @@ export default function HomeDashboard({
         <button type="button" className="home-action-inspection" onClick={onInspection}>
           <ClipboardCheck size={23} aria-hidden="true" /><span>Vérification sommaire</span><ArrowRight size={17} aria-hidden="true" />
         </button>
+        <button type="button" className="home-action-inspection" onClick={onRenewals}><Bell size={23} aria-hidden="true"/><span>Renouvellements taxi</span><ArrowRight size={17} aria-hidden="true"/></button>
       </div>
 
       <article className="home-week-card">
