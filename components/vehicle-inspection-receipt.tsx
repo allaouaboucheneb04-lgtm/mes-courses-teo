@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { VehicleInspection } from "@/lib/vehicle-inspection";
 import { printableLines, type InspectionReceiptLine as ReceiptLine } from "@/lib/vehicle-inspection-report";
+import { auth } from "@/app/firebase";
 export { printableLines } from "@/lib/vehicle-inspection-report";
 
 type ReceiptWidth = "58" | "80";
@@ -137,6 +138,8 @@ export default function VehicleInspectionReceipt({
   const [message, setMessage] = useState("");
   const [nativePrinter, setNativePrinter] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const [practiLink, setPractiLink] = useState<{ url: string; expiresAt: number } | null>(null);
+  const [preparingPracti, setPreparingPracti] = useState(false);
   const requested = useRef(false);
   const jobId = useRef<string | null>(null);
   const lines = useMemo(() => printableLines(record), [record]);
@@ -202,6 +205,47 @@ export default function VehicleInspectionReceipt({
     printDirectly();
   }, [nativePrinter, autoPrint, printDirectly]);
 
+  const preparePractiPrint = async () => {
+    if (preparingPracti) return;
+    setPreparingPracti(true);
+    setMessage("Préparation du ticket PractiPrint…");
+    setPractiLink(null);
+    try {
+      const config = await fetch((process.env.NEXT_PUBLIC_BASE_PATH || "") + "/practiprint-config.json", { cache: "no-store" });
+      if (!config.ok) throw new Error("Configuration PractiPrint introuvable.");
+      const { relayUrl } = await config.json();
+      if (!relayUrl) throw new Error("Le relais HTTPS PractiPrint n’est pas encore activé. Utilisez le partage d’image en attendant.");
+      const relay = new URL(relayUrl);
+      if (relay.protocol !== "https:" || relay.username || relay.password || relay.pathname !== "/" || relay.search || relay.hash) throw new Error("Adresse du relais invalide.");
+      const current = auth.currentUser;
+      if (!current) throw new Error("Reconnectez-vous à Mes Courses Téo.");
+      const file = dataUrlToFile(receiptImage(lines, paper), "ticket.png");
+      const response = await fetch(new URL("/jobs", relay), {
+        method: "POST",
+        headers: { Authorization: "Bearer " + await current.getIdToken(), "Content-Type": "image/png" },
+        body: file, cache: "no-store",
+      });
+      if (!response.ok) throw new Error("Le relais d’impression est indisponible. Vérifiez sa configuration.");
+      const result = await response.json();
+      const image = new URL(result.imageUrl);
+      if (image.origin !== relay.origin || !/^\/print\/[a-f0-9-]{68}\.png$/.test(image.pathname) || image.search || image.hash) throw new Error("Lien d’impression invalide.");
+      const url = "practiprint://print?url=" + encodeURIComponent(image.href) + "&format=" + paper;
+      setPractiLink({ url, expiresAt: Date.now() + 9 * 60 * 1000 });
+      setMessage("Ticket prêt. Appuyez sur Ouvrir PractiPrint pour l’envoyer à votre imprimante.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Préparation PractiPrint impossible.");
+    } finally { setPreparingPracti(false); }
+  };
+
+  const openPractiPrint = () => {
+    if (!practiLink || Date.now() >= practiLink.expiresAt) {
+      setPractiLink(null);
+      setMessage("Lien expiré. Préparez à nouveau le ticket.");
+      return;
+    }
+    window.location.href = practiLink.url;
+  };
+
   const shareImage = () => {
     setMessage("");
     try {
@@ -246,14 +290,14 @@ export default function VehicleInspectionReceipt({
           <div className="inspection-receipt-controls">
             <label>
               Largeur du rouleau
-              <select value={paper} onChange={(event) => setPaper(event.target.value as ReceiptWidth)}>
+              <select value={paper} onChange={(event) => { setPaper(event.target.value as ReceiptWidth); setPractiLink(null); }} disabled={preparingPracti}>
                 <option value="58">58 mm — Bisofice (recommandé)</option>
                 <option value="80">80 mm — autre imprimante</option>
               </select>
             </label>
             <p>{nativePrinter
               ? "La version iPhone envoie directement le ticket ESC/POS en Bluetooth BLE à la Bisofice MPT-II. Gardez l’imprimante allumée et déconnectez-la de nRF Connect."
-              : "Dans Safari, l’impression Bluetooth directe n’est pas disponible. Le bouton AirPrint ou le partage d’image reste utilisable."}</p>
+              : "Sur iPhone, utilisez PractiPrint pour la MPT-II lorsque le relais HTTPS est activé. AirPrint et le partage d’image restent disponibles."}</p>
           </div>
           <div className={"inspection-receipt-preview receipt-width-" + paper}>
             <ReceiptPaper lines={lines} />
@@ -266,6 +310,9 @@ export default function VehicleInspectionReceipt({
               </button>
             ) : (
               <>
+                <button type="button" className="inspection-receipt-share" disabled={preparingPracti} onClick={practiLink ? openPractiPrint : preparePractiPrint}>
+                  {preparingPracti ? "Préparation…" : practiLink ? "Ouvrir PractiPrint" : "Imprimer avec PractiPrint"}
+                </button>
                 <button type="button" className="inspection-receipt-native" onClick={() => window.print()}>
                   Imprimer (AirPrint)
                 </button>
