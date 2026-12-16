@@ -19,7 +19,7 @@ export const OFFICIAL_CHECKS = [
   { key: "qc-13b", number: "13", label: "Dispositif d’immobilisation (automobile adaptée)" },
 ] as const;
 export const optionalOfficialCheck = (key: string) => ["qc-10", "qc-12", "qc-13a", "qc-13b"].includes(key);
-export const officialStatusLabel = (status?: OfficialCheckStatus) => status === "conforme" ? "Conforme" : status === "defaut" ? "Défectueux" : status === "na" ? "Sans objet" : "Non renseigné";
+export const officialStatusLabel = (status?: OfficialCheckStatus) => status === "conforme" ? "✔ Conforme" : status === "defaut" ? "✖ Non conforme" : status === "na" ? "S/O Sans objet" : "Non renseigné";
 
 export type VehicleCondition = "" | "propre" | "a-nettoyer";
 export type VehicleInspection = {
