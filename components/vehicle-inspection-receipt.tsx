@@ -361,21 +361,17 @@ export default function VehicleInspectionReceipt({
               </button>
             ) : (
               <>
-                <aside className="inspection-practiprint-install" aria-label="Installer PractiPrint sur iPhone">
+                <aside className="inspection-practiprint-install" aria-label="Installer BR RawPrinter sur iPhone">
                   <strong>Impression Bluetooth sur iPhone / iPad</strong>
-                  <p>Installez PractiPrint gratuitement depuis l’App Store, activez le Bluetooth et choisissez votre imprimante compatible. Si l’application est déjà installée, passez directement à l’impression.</p>
-                  <a href="https://apps.apple.com/app/id6801409450" target="_blank" rel="noopener noreferrer">Télécharger PractiPrint sur l’App Store</a>
-                  <small>Application externe · iOS / iPadOS 17 ou version ultérieure. Le transfert direct nécessite un relais HTTPS actif.</small>
+                  <p>Installez BR RawPrinter depuis l’App Store, ouvrez l’application et configurez votre imprimante compatible. L’importation et l’impression sont gratuits selon la fiche App Store.</p>
+                  <a href="https://apps.apple.com/ca/app/br-rawprinter/id6751583298" target="_blank" rel="noopener noreferrer">Télécharger BR RawPrinter sur l’App Store</a>
+                  <small>Ensuite, touchez « Partager le ticket vers BR RawPrinter » et sélectionnez BR RawPrinter dans le menu de partage iOS. Si elle n’apparaît pas, enregistrez l’image puis importez-la dans BR RawPrinter. Vérifiez le format du rouleau.</small>
                 </aside>
-                <button type="button" className="inspection-receipt-primary" disabled={preparingPracti || relayConfigured !== true} onClick={practiLink ? openPractiPrint : preparePractiPrint}>
-                  {preparingPracti ? "Préparation…" : practiLink ? "Ouvrir PractiPrint" : "Imprimer avec PractiPrint"}
-                </button>
-                {relayConfigured !== true && <small className="inspection-receipt-relay-note">{relayConfigured === null ? "Vérification de PractiPrint…" : "PractiPrint : relais HTTPS non activé. Le partage reste disponible."}</small>}
                 <button type="button" className="inspection-receipt-native" onClick={() => window.print()}>
                   Imprimer (AirPrint)
                 </button>
                 <button type="button" className="inspection-receipt-native" onClick={shareImage}>
-                  Partager le ticket en image
+                  Partager le ticket vers BR RawPrinter
                 </button>
               </>
             )}
