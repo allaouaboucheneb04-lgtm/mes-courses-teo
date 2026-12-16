@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import DateRangePicker from "@/components/date-range-picker";
 import { homePeriodBounds, summarizeHomePeriod, type HomePeriod, type HomePeriodRide, type HomePeriodExpense } from "@/lib/home-period";
-import { ArrowRight, CarFront, ChartNoAxesCombined, ChevronDown, ClipboardList, Plus, ReceiptText, Target, Wallet } from "lucide-react";
+import { ArrowRight, CarFront, ChartNoAxesCombined, ChevronDown, ClipboardCheck, ClipboardList, Plus, ReceiptText, Target, Wallet } from "lucide-react";
 
 const money = (value: number) => new Intl.NumberFormat("fr-CA", {
   style: "currency", currency: "CAD"
@@ -42,6 +42,7 @@ type Props = {
   weekNet: number;
   onAdd: () => void;
   onExpenses: () => void;
+  onInspection: () => void;
   onHistory: () => void;
   onStatistics: () => void;
   onSettings: () => void;
@@ -70,7 +71,7 @@ const niceTickStep = (interval: number) => {
 
 export default function HomeDashboard({
   currentDate, days, previousDays, dayRides, periodRides, periodExpenses, periodSettings, goalsEnabled, weekGross, weekFees,
-  weekNet, onAdd, onExpenses, onHistory, onStatistics, onSettings
+  weekNet, onAdd, onExpenses, onInspection, onHistory, onStatistics, onSettings
 }: Props) {
   const today = days.find(day => day.date === currentDate) ?? {
     date: currentDate, gross: 0, tips: 0, fees: 0, net: 0, count: 0
@@ -252,6 +253,9 @@ export default function HomeDashboard({
         </button>
         <button type="button" className="home-action-secondary" onClick={onExpenses}>
           <ReceiptText size={21} /><span>Dépense</span>
+        </button>
+        <button type="button" className="home-action-inspection" onClick={onInspection}>
+          <ClipboardCheck size={23} aria-hidden="true" /><span>Vérification sommaire</span><ArrowRight size={17} aria-hidden="true" />
         </button>
       </div>
 
