@@ -80,9 +80,9 @@ try {
     draft.defects=["qc-4"];
     assert.equal(validateInspection(draft),null);
     const lines=printableLines(draft).map(x=>x.text);
-    assert.ok(lines.includes("[D] 4 Pneus"));
-    assert.ok(lines.includes("[C] 3 Phares et feux"));
-    assert.ok(lines.some(x=>x.startsWith("[S] 13 Rampe")));
+    assert.ok(lines.includes("[✖] 4 Pneus"));
+    assert.ok(lines.includes("[✔] 3 Phares et feux"));
+    assert.ok(lines.some(x=>x.startsWith("[S/O] 13 Rampe")));
     assert.ok(lines.includes("AVIS DE DÉFECTUOSITÉ MÉCANIQUE"));
     assert.ok(lines.includes("Obs./action : Pneu à faire vérifier"));
     assert.ok(lines.some(x=>x.includes("Aucun envoi automatique")));
