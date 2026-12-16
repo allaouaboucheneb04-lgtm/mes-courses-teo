@@ -66,6 +66,29 @@ try {
     assert.ok(lines.some(x=>x.text==="AUTRES ANOMALIES ENREGISTRÉES"));
   });
 
+  await test("new official reports preserve all explicit statuses, observations and notice", async () => {
+    const {OFFICIAL_CHECKS,newInspectionDraft,validateInspection}=await vite.ssrLoadModule("/lib/vehicle-inspection.ts");
+    const initial=newInspectionDraft("Conducteur Test","2026-11-23","09:15");
+    const draft={...record,...initial,driverName:record.driverName,permitNumber:record.permitNumber,plate:record.plate,odometer:record.odometer,batteryPercent:"72",exteriorCondition:"propre",interiorCondition:"propre",signature:record.driverName,confirmed:true};
+    assert.ok(validateInspection(draft));
+    draft.officialChecks=Object.fromEntries(OFFICIAL_CHECKS.map(c=>[c.key,{status:"conforme",observation:""}]));
+    draft.officialChecks["qc-13a"].status="na";
+    draft.officialChecks["qc-13b"].status="na";
+    draft.officialChecks["qc-4"]={status:"defaut",observation:""};
+    assert.ok(validateInspection(draft));
+    draft.officialChecks["qc-4"].observation="Pneu à faire vérifier";
+    draft.defects=["qc-4"];
+    assert.equal(validateInspection(draft),null);
+    const lines=printableLines(draft).map(x=>x.text);
+    assert.ok(lines.includes("[D] 4 Pneus"));
+    assert.ok(lines.includes("[C] 3 Phares et feux"));
+    assert.ok(lines.some(x=>x.startsWith("[S] 13 Rampe")));
+    assert.ok(lines.includes("AVIS DE DÉFECTUOSITÉ MÉCANIQUE"));
+    assert.ok(lines.includes("Obs./action : Pneu à faire vérifier"));
+    assert.ok(lines.some(x=>x.includes("Aucun envoi automatique")));
+    assert.ok(!lines.some(x=>x.startsWith("[X]")));
+  });
+
   await test("history includes an expandable full checklist and a non-printing report action",()=>{
     const src=readFileSync(new URL("../components/vehicle-inspection-page.tsx",import.meta.url),"utf8");
     const receipt=readFileSync(new URL("../components/vehicle-inspection-receipt.tsx",import.meta.url),"utf8");
