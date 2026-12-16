@@ -89,6 +89,29 @@ try {
     assert.ok(!lines.some(x=>x.startsWith("[X]")));
   });
 
+  await test("full page print keeps the saved grid and legacy results, with a separate thermal mode", () => {
+    const component=readFileSync(new URL("../components/inspection-print-document.tsx",import.meta.url),"utf8");
+    const receipt=readFileSync(new URL("../components/vehicle-inspection-receipt.tsx",import.meta.url),"utf8");
+    const css=readFileSync(new URL("../app/globals.css",import.meta.url),"utf8");
+    for(const [name,source] of [["inspection-print-document.tsx",component],["vehicle-inspection-receipt.tsx",receipt]]) {
+      const parsed=ts.createSourceFile(name,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+      assert.deepEqual(parsed.parseDiagnostics.map(d=>ts.flattenDiagnosticMessageText(d.messageText,"\n")),[]);
+    }
+    assert.match(component,/Partie A — Identification/);
+    assert.match(component,/Partie B — Vérification/);
+    assert.match(component,/OFFICIAL_CHECKS\.map/);
+    assert.match(component,/officialStatusLabel\(official\[check\.key\]\?\.status\)/);
+    assert.match(component,/Non cochée/);
+    assert.match(component,/Observation ou action réalisée/);
+    assert.match(component,/Avis de défectuosité mécanique/);
+    assert.match(receipt,/createPortal\(<div className=/);
+    assert.match(receipt,/PDF \/ feuille/);
+    assert.match(receipt,/Ticket thermique/);
+    assert.match(receipt,/window\.print\(\)/);
+    assert.match(css,/body\.inspection-print-open > :not\(\.inspection-receipt-print-area\)/);
+    assert.match(css,/display:table-header-group/);
+  });
+
   await test("history includes an expandable full checklist and a non-printing report action",()=>{
     const src=readFileSync(new URL("../components/vehicle-inspection-page.tsx",import.meta.url),"utf8");
     const receipt=readFileSync(new URL("../components/vehicle-inspection-receipt.tsx",import.meta.url),"utf8");
