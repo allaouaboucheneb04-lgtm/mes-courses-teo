@@ -1,0 +1,432 @@
+{
+  "home": [
+    {
+      "file": "home-1",
+      "label": "Tableau de bord",
+      "selector": null,
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "home-2",
+      "label": "Choisir une période",
+      "selector": ".home-period-menu",
+      "click": ".home-period-title",
+      "reset": null
+    },
+    {
+      "file": "home-3",
+      "label": "Revenus et objectif",
+      "selector": ".home-today-card",
+      "click": ".home-period-title",
+      "reset": null
+    },
+    {
+      "file": "home-4",
+      "label": "Accès rapides",
+      "selector": ".home-shortcuts",
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "home-5",
+      "label": "Graphique hebdomadaire",
+      "selector": ".home-week-card",
+      "click": null,
+      "reset": null
+    }
+  ],
+  "add": [
+    {
+      "file": "add-1",
+      "label": "Ajouter une course",
+      "selector": null,
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "add-2",
+      "label": "Saisir les montants",
+      "selector": ".taxi-entry-form input[inputmode='decimal']",
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "add-3",
+      "label": "Enregistrer",
+      "selector": ".taxi-entry-form button[type='submit']",
+      "click": null,
+      "reset": null
+    }
+  ],
+  "voice": [
+    {
+      "file": "voice-1",
+      "label": "Accéder à la dictée",
+      "selector": null,
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "voice-2",
+      "label": "Phrase reconnue",
+      "selector": "input[placeholder*='Total 32,50']",
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "voice-3",
+      "label": "Contrôler et enregistrer",
+      "selector": ".taxi-entry-form button[type='submit']",
+      "click": null,
+      "reset": null
+    }
+  ],
+  "photos": [
+    {
+      "file": "photos-1",
+      "label": "Importer des captures",
+      "selector": null,
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "photos-2",
+      "label": "Choisir les images",
+      "selector": ".photo-import-head",
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "photos-3",
+      "label": "Modifier une course détectée",
+      "selector": ".photo-import details:has(.photo-edit-label)",
+      "click": ".photo-edit-label",
+      "reset": null
+    },
+    {
+      "file": "photos-4",
+      "label": "Enregistrer la sélection",
+      "selector": ".photo-save",
+      "click": null,
+      "reset": null
+    }
+  ],
+  "adapted": [
+    {
+      "file": "adapted-1",
+      "label": "Transport adapté",
+      "selector": null,
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "adapted-2",
+      "label": "HOB et horaire",
+      "selector": "input[placeholder='HOB1045']",
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "adapted-3",
+      "label": "Kilométrage et suivi SEV",
+      "selector": "label:has-text('Tournée avec beaucoup de kilomètres')",
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "adapted-4",
+      "label": "Enregistrer la tournée",
+      "selector": ".workspace form button[type='submit']",
+      "click": null,
+      "reset": null
+    }
+  ],
+  "history": [
+    {
+      "file": "history-1",
+      "label": "Historique",
+      "selector": null,
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "history-2",
+      "label": "Filtres et recherche",
+      "selector": ".history-filter-panel",
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "history-3",
+      "label": "Calendrier personnalisé",
+      "selector": "[role='dialog']",
+      "click": ".history-calendar-button",
+      "reset": null
+    },
+    {
+      "file": "history-4",
+      "label": "Détails des montants",
+      "selector": ".history-course-breakdown",
+      "click": ".history-course-breakdown summary",
+      "reset": "history"
+    }
+  ],
+  "pay": [
+    {
+      "file": "pay-1",
+      "label": "Importer les PDF",
+      "selector": null,
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "pay-2",
+      "label": "Liste des fiches",
+      "selector": ".statement-list-title",
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "pay-3",
+      "label": "Vérification du total",
+      "selector": "[aria-label='Vérification du total de la paie']",
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "pay-4",
+      "label": "Courses à vérifier",
+      "selector": ".pay-issues-section:has-text('Courses à vérifier')",
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "pay-5",
+      "label": "Lignes de la fiche PDF",
+      "selector": ".pay-pdf-group",
+      "click": ".pay-pdf-group summary",
+      "reset": null
+    },
+    {
+      "file": "pay-6",
+      "label": "Suppléments kilométriques",
+      "selector": "details:has(>summary:has-text('Suivi des suppléments kilométriques'))",
+      "click": "summary:has-text('Suivi des suppléments kilométriques')",
+      "reset": null
+    },
+    {
+      "file": "pay-7",
+      "label": "Suivi des courses",
+      "selector": ".workspace",
+      "click": ".pay-subpage-link",
+      "reset": null
+    }
+  ],
+  "sev": [
+    {
+      "file": "sev-1",
+      "label": "Accueil SEV",
+      "selector": null,
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "sev-2",
+      "label": "Filtres et statuts",
+      "selector": ".sev-status-cards",
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "sev-3",
+      "label": "Taxes et redevances",
+      "selector": ".sev-page",
+      "click": ".sev-tabs button:has-text('Taxes et redevances')",
+      "reset": null
+    },
+    {
+      "file": "sev-4",
+      "label": "Frais par période",
+      "selector": ".sev-section-heading",
+      "click": ".sev-tabs button:has-text('Frais')",
+      "reset": null
+    }
+  ],
+  "expenses": [
+    {
+      "file": "expenses-1",
+      "label": "Dépenses taxi",
+      "selector": null,
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "expenses-2",
+      "label": "Ajouter une dépense",
+      "selector": ".expense-form",
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "expenses-3",
+      "label": "Historique des dépenses",
+      "selector": ".expense-history",
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "expenses-4",
+      "label": "Statistiques et revenus",
+      "selector": ".statistics-overview",
+      "click": null,
+      "reset": "statistics"
+    },
+    {
+      "file": "expenses-5",
+      "label": "Graphiques et comparaison",
+      "selector": ".statistics-graph-card",
+      "click": null,
+      "reset": null
+    }
+  ],
+  "inspection": [
+    {
+      "file": "inspection-1",
+      "label": "Vérification du véhicule",
+      "selector": null,
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "inspection-2",
+      "label": "Identification et odomètre",
+      "selector": ".inspection-form .inspection-grid",
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "inspection-3",
+      "label": "Contrôles de conformité",
+      "selector": ".inspection-official-row:nth-child(1)",
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "inspection-4",
+      "label": "Contrôles des pneus",
+      "selector": ".inspection-official-row:nth-child(4)",
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "inspection-5",
+      "label": "Véhicule adapté",
+      "selector": ".inspection-official-row:last-child",
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "inspection-6",
+      "label": "Signature et confirmation",
+      "selector": ".inspection-signature",
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "inspection-7",
+      "label": "Historique des inspections",
+      "selector": ".inspection-tabs",
+      "click": "button:has-text('Voir la dernière fiche')",
+      "reset": null
+    },
+    {
+      "file": "inspection-8",
+      "label": "Rapport PDF pleine page",
+      "selector": ".inspection-document-preview",
+      "click": "button:has-text('Voir le rapport détaillé')",
+      "reset": null
+    },
+    {
+      "file": "inspection-9",
+      "label": "Ticket thermique 58 mm",
+      "selector": ".inspection-receipt-preview",
+      "click": "button:has-text('Ticket thermique')",
+      "reset": null
+    }
+  ],
+  "renewals": [
+    {
+      "file": "renewals-1",
+      "label": "Échéances et alertes",
+      "selector": null,
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "renewals-2",
+      "label": "Liste des renouvellements",
+      "selector": ".renewals-list",
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "renewals-3",
+      "label": "Configurer l’immatriculation",
+      "selector": ".renewals-editor",
+      "click": ".renewals-card:first-child button:has-text('Modifier')",
+      "reset": null
+    },
+    {
+      "file": "renewals-4",
+      "label": "Ajouter un autre rappel",
+      "selector": ".renewals-editor",
+      "click": ".renewals-heading button",
+      "reset": "renewals"
+    }
+  ],
+  "settings": [
+    {
+      "file": "settings-1",
+      "label": "Réglages",
+      "selector": null,
+      "click": null,
+      "reset": null
+    },
+    {
+      "file": "settings-2",
+      "label": "Services utilisés",
+      "selector": "details:has(>summary:has-text('Services utilisés'))",
+      "click": "summary:has-text('Services utilisés')",
+      "reset": null
+    },
+    {
+      "file": "settings-3",
+      "label": "Modes de paiement",
+      "selector": ".settings-payment-section",
+      "click": ".settings-payment-section summary",
+      "reset": null
+    },
+    {
+      "file": "settings-4",
+      "label": "Objectif quotidien",
+      "selector": ".settings-goal-section",
+      "click": ".settings-goal-section summary",
+      "reset": null
+    },
+    {
+      "file": "settings-5",
+      "label": "Frais taxi",
+      "selector": "details:has(>summary:has-text('Frais taxi'))",
+      "click": "summary:has-text('Frais taxi')",
+      "reset": null
+    },
+    {
+      "file": "settings-6",
+      "label": "Tarifs transport adapté",
+      "selector": ".adapted-settings-grid",
+      "click": "summary:has-text('Transport adapté')",
+      "reset": null
+    }
+  ]
+}

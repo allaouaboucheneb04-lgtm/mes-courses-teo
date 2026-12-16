@@ -45,7 +45,7 @@ jobs:
         run: npm run build:github
       # The normal site is already built. A failed media capture must not
       # prevent the taxi application from being deployed.
-      - name: Capturer les véritables écrans et la vidéo du guide
+      - name: Préparer les outils de capture
         continue-on-error: true
         env:
           GUIDE_TOOLS: ${{ runner.temp }}/teo-guide-tools
@@ -54,6 +54,11 @@ jobs:
           "$GUIDE_TOOLS/node_modules/.bin/playwright" install --with-deps chromium
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg
+      - name: Préparer la voix neuronale (facultatif)
+        continue-on-error: true
+        env:
+          GUIDE_TOOLS: ${{ runner.temp }}/teo-guide-tools
+        run: |
           python3 -m venv "$GUIDE_TOOLS/voice-env"
           "$GUIDE_TOOLS/voice-env/bin/pip" install "piper-tts==1.6.1"
           voice_dir="$GUIDE_TOOLS/voice-model"
@@ -61,9 +66,13 @@ jobs:
           voice_base="https://huggingface.co/rhasspy/piper-voices/resolve/0c9c5d340496a47205a799eb046aab69334a88e9/fr/fr_FR/siwis/medium"
           curl --fail --location --retry 3 --max-time 180 "$voice_base/fr_FR-siwis-medium.onnx" -o "$voice_dir/fr_FR-siwis-medium.onnx"
           curl --fail --location --retry 3 --max-time 60 "$voice_base/fr_FR-siwis-medium.onnx.json" -o "$voice_dir/fr_FR-siwis-medium.onnx.json"
-          export GUIDE_VOICE_MODEL="$voice_dir/fr_FR-siwis-medium.onnx"
-          export GUIDE_VOICE_PYTHON="$GUIDE_TOOLS/voice-env/bin/python"
-          node scripts/capture-guide.mjs out/guide-media/v2
+      - name: Capturer les véritables écrans et la vidéo du guide
+        continue-on-error: true
+        env:
+          GUIDE_TOOLS: ${{ runner.temp }}/teo-guide-tools
+          GUIDE_VOICE_MODEL: ${{ runner.temp }}/teo-guide-tools/voice-model/fr_FR-siwis-medium.onnx
+          GUIDE_VOICE_PYTHON: ${{ runner.temp }}/teo-guide-tools/voice-env/bin/python
+        run: node scripts/capture-guide.mjs out/guide-media/v3
       - name: Vérifier les fichiers publiables
         run: |
           if [ ! -f out/index.html ]; then

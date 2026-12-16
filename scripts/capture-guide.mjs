@@ -9,13 +9,15 @@ import {resolve,join,dirname} from "node:path";
 import {pathToFileURL} from "node:url";
 import {spawn,spawnSync} from "node:child_process";
 const root=process.cwd();
-const destination=resolve(process.argv[2]||"out/guide-media/v2");
+const destination=resolve(process.argv[2]||"out/guide-media/v3");
 const toolRoot=process.env.GUIDE_TOOLS;
 if(!toolRoot)throw new Error("GUIDE_TOOLS must point to the isolated Playwright installation");
 const {chromium}=await import(pathToFileURL(join(toolRoot,"node_modules/playwright/index.mjs")).href);
 const source=readFileSync(join(root,"app/page.tsx"),"utf8");
 const guideText=readFileSync(join(root,"lib/help-guides.ts"),"utf8");
 const guides=JSON.parse(guideText.trim().replace(/^export const HELP_GUIDES = /,"").replace(/;$/,""));
+const plans=JSON.parse(readFileSync(join(root,"lib/help-capture-plan.json"),"utf8"));
+const captured={}, missing=[];
 const first="  useEffect(() => {\n    return onAuthStateChanged(auth, (currentUser) => {";
 const last="  useEffect(() => {\n    if (!loaded || !user || !baseline.current || sameData(liveData.current, baseline.current)) return;";
 const firstIndex=source.indexOf(first),lastIndex=source.indexOf(last);
@@ -56,33 +58,57 @@ try{
  const page=await context.newPage();
  const errors=[];
  page.on("pageerror",error=>errors.push(error.message));
- async function capture(id){
-   errors.length=0;
+ async function openChapter(id){
    await page.goto(base+"?guide="+encodeURIComponent(id),{waitUntil:"domcontentloaded",timeout:120000});
    await page.locator(".shell.page-"+mapping[id]).waitFor({state:"visible",timeout:90000});
    await page.evaluate(()=>document.fonts.ready);
-   await page.waitForTimeout(350);
    if(id==="voice"){
      const input=page.locator("input[placeholder*='Total 32,50']").first();
      if(await input.isVisible())await input.fill("Total 52,50 $, pourboire 7 $");
    }
-   if(id==="settings"){
-     const section=page.locator(".settings-goal-section summary").first();
-     if(await section.isVisible())await section.click();
-   }
    await page.evaluate(()=>window.scrollTo({top:0,behavior:"instant"}));
-   await page.waitForTimeout(150);
-   await page.screenshot({path:join(media,id+".png"),animations:"disabled"});
-   const target=page.locator(detailSelectors[id]).first();
-   if(await target.count())await target.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
-   else await page.evaluate(()=>window.scrollBy({top:520,behavior:"instant"}));
-   await page.waitForTimeout(250);
-   await page.screenshot({path:join(media,id+"-detail.png"),animations:"disabled"});
-   if(errors.length)throw new Error("Real application error in "+id+": "+errors.join("; "));
-   console.log("Captured real application:",id);
+   await page.waitForTimeout(200);
  }
- for(const guide of guides)await capture(guide.id);
- await capture("statistics");
+ for(const guide of guides){
+   captured[guide.id]=[];
+   let ready=false;
+   for(const shot of plans[guide.id]||[]){
+     try{
+       errors.length=0;
+       if(!ready||shot.reset){await openChapter(shot.reset||guide.id);ready=true;}
+       if(shot.click){
+         const trigger=page.locator(shot.click).first();
+         await trigger.waitFor({state:"visible",timeout:5000});
+         const alreadyOpen=await trigger.evaluate(el=>el.tagName==="SUMMARY" && el.parentElement?.open);
+         if(!alreadyOpen)await trigger.click({timeout:5000});
+       }
+       if(shot.selector){
+         const target=page.locator(shot.selector).first();
+         await target.waitFor({state:"visible",timeout:5000});
+         await target.evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
+       }else await page.evaluate(()=>window.scrollTo({top:0,behavior:"instant"}));
+       await page.waitForTimeout(250);
+       if(errors.length)throw new Error(errors.join("; "));
+       await page.screenshot({path:join(media,shot.file+".png"),animations:"disabled"});
+       captured[guide.id].push({file:shot.file,label:shot.label});
+       console.log("Captured real screen:",shot.file,shot.label);
+     }catch(error){
+       missing.push({id:guide.id,file:shot.file,label:shot.label,error:String(error).slice(0,300)});
+       console.warn("Capture unavailable:",shot.file,String(error).slice(0,300));
+       ready=false;
+     }
+   }
+   const shots=captured[guide.id];
+   if(shots.length){
+     cpSync(join(media,shots[0].file+".png"),join(media,guide.id+".png"));
+     cpSync(join(media,shots[Math.min(1,shots.length-1)].file+".png"),join(media,guide.id+"-detail.png"));
+   }
+ }
+ const manifest={sourceCommit:process.env.GITHUB_SHA||"local",demo:true,captured,missing,video:null};
+ mkdirSync(dirname(destination),{recursive:true});rmSync(destination,{recursive:true,force:true});
+ writeFileSync(join(media,"manifest.json"),JSON.stringify(manifest));
+ cpSync(media,destination,{recursive:true});
+ console.log("Real captures:",Object.values(captured).flat().length,"Missing:",missing.length);
  await context.close();
  // A captioned, narrated MP4 with the actual rendered screens, not a mockup.
  const videoContext=await browser.newContext({viewport:{width:1280,height:720},deviceScaleFactor:1});
@@ -94,10 +120,18 @@ try{
  if(!narrationModel || !narrationPython)throw new Error("Neural narration not configured; refusing to publish the old robotic voice.");
  for(let i=0;i<guides.length;i++){
    const g=guides[i],card=join(tmp,"slide-"+i+".png"),audio=join(tmp,"audio-"+i+".wav"),segment=join(tmp,"segment-"+i+".mp4");
-   const second=g.id==="expenses"?"statistics":g.id+"-detail";
-   await videoPage.setContent('<!doctype html><html lang="fr"><meta charset="utf-8"><style> *{box-sizing:border-box}body{margin:0;width:1280px;height:720px;background:#f3f6f6;color:#122027;font-family:Arial,sans-serif;display:flex;gap:22px;padding:32px} .phones{display:flex;align-items:center;gap:12px}.phone{height:650px;width:300px;object-fit:contain;border:2px solid #c8d9da;border-radius:12px;background:#fff}.content{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center}.brand{color:#006f74;font-size:18px;letter-spacing:1.5px;font-weight:800}h1{font-size:35px;line-height:1.12;margin:13px 0;color:#00565b} .path{font-size:18px;color:#456065;margin:0 0 12px}ol{padding-left:24px;font-size:21px;line-height:1.3;margin:8px 0}li{margin:11px 0}.foot{font-size:14px;color:#536b70;margin-top:12px;line-height:1.3}.progress{height:5px;background:#d9e7e8;border-radius:4px;margin-top:15px}.progress i{display:block;height:5px;background:#006f74;border-radius:4px}</style><body><div class="phones"><img class="phone" src="'+dataUrl(join(media,g.id+".png"))+'"><img class="phone" src="'+dataUrl(join(media,second+".png"))+'"></div><section class="content"><div class="brand">MES COURSES TÉO · '+(i+1)+' / '+guides.length+'</div><h1>'+escape(g.title)+'</h1><p class="path">'+escape(g.path)+'</p><ol>'+g.steps.map(step=>"<li>"+escape(step)+"</li>").join("")+'</ol><p class="foot">Captures du véritable écran de l’application · données fictives<br>Voix synthétique Piper / SIWIS (CC BY 4.0)</p><div class="progress"><i style="width:'+((i+1)/guides.length*100)+'%"></i></div></section></body></html>');
+   const shots=captured[g.id]||[];
+   if(!shots.length)continue;
+   const second=g.id+"-detail";
+   const frames=[];
+   for(let shotIndex=0;shotIndex<shots.length;shotIndex++){
+     const shot=shots[shotIndex],frame=join(tmp,"slide-"+i+"-"+shotIndex+".png");
+   await videoPage.setContent('<!doctype html><html lang="fr"><meta charset="utf-8"><style> *{box-sizing:border-box}body{margin:0;width:1280px;height:720px;background:#f3f6f6;color:#122027;font-family:Arial,sans-serif;display:flex;gap:22px;padding:32px} .phones{display:flex;align-items:center;gap:12px}.phone{height:650px;width:300px;object-fit:contain;border:2px solid #c8d9da;border-radius:12px;background:#fff}.content{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center}.brand{color:#006f74;font-size:18px;letter-spacing:1.5px;font-weight:800}h1{font-size:35px;line-height:1.12;margin:13px 0;color:#00565b} .path{font-size:18px;color:#456065;margin:0 0 12px}ol{padding-left:24px;font-size:21px;line-height:1.3;margin:8px 0}li{margin:11px 0}.foot{font-size:14px;color:#536b70;margin-top:12px;line-height:1.3}.progress{height:5px;background:#d9e7e8;border-radius:4px;margin-top:15px}.progress i{display:block;height:5px;background:#006f74;border-radius:4px}</style><body><div class="phones"><img class="phone" src="'+dataUrl(join(media,shot.file+".png"))+'"><img class="phone" src="'+dataUrl(join(media,shots[Math.min(shotIndex+1,shots.length-1)].file+".png"))+'"></div><section class="content"><div class="brand">MES COURSES TÉO · '+(i+1)+' / '+guides.length+'</div><h1>'+escape(shot.label)+'</h1><p class="path">'+escape(g.path)+'</p><ol>'+g.steps.map(step=>"<li>"+escape(step)+"</li>").join("")+'</ol><p class="foot">Captures du véritable écran de l’application · données fictives<br>Voix synthétique Piper / SIWIS (CC BY 4.0)</p><div class="progress"><i style="width:'+((i+1)/guides.length*100)+'%"></i></div></section></body></html>');
    await videoPage.evaluate(()=>Promise.all([...document.images].map(img=>img.decode())));
-   await videoPage.screenshot({path:card,animations:"disabled"});
+   await videoPage.screenshot({path:frame,animations:"disabled"});
+
+     frames.push(frame);
+   }
    const spoken = (g.title+". "+g.steps.join(" "))
      .replace(/HOB1045/g,"H O B mille quarante-cinq")
      .replace(/\bSEV\b/g,"S E V")
@@ -109,14 +143,18 @@ try{
    check(narrationPython,[join(root,"scripts/narrate-guide.py"),narrationModel,audio,spoken]);
    if(!existsSync(audio))throw new Error("Neural narration missing for "+g.id);
    const seconds=Math.max(g.duration,Math.ceil(Number(check("ffprobe",["-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",audio]).trim())+0.6));
-   check("ffmpeg",["-hide_banner","-loglevel","error","-y","-loop","1","-i",card,"-i",audio,"-t",String(seconds),"-r","25","-c:v","libx264","-preset","ultrafast","-tune","stillimage","-pix_fmt","yuv420p","-af","highpass=f=65,loudnorm=I=-16:TP=-1.5:LRA=7,apad","-c:a","aac","-b:a","128k","-ar","44100","-ac","1",segment]);
+   const frameList=join(tmp,"frames-"+i+".txt");
+   writeFileSync(frameList,frames.map(frame=>"file '"+frame+"'\nduration "+(seconds/frames.length)).join("\n")+"\nfile '"+frames[frames.length-1]+"'\n");
+   check("ffmpeg",["-hide_banner","-loglevel","error","-y","-f","concat","-safe","0","-i",frameList,"-i",audio,"-t",String(seconds),"-r","25","-c:v","libx264","-preset","ultrafast","-tune","stillimage","-pix_fmt","yuv420p","-af","highpass=f=65,loudnorm=I=-16:TP=-1.5:LRA=7,apad","-c:a","aac","-b:a","128k","-ar","44100","-ac","1",segment]);
    segments.push(segment);
  }
  await videoContext.close();
  const list=join(tmp,"concat.txt");
  writeFileSync(list,segments.map(path=>"file '"+path+"'").join("\n"));
  check("ffmpeg",["-hide_banner","-loglevel","error","-y","-f","concat","-safe","0","-i",list,"-c","copy","-movflags","+faststart",join(media,"guide-utilisateur.mp4")]);
- writeFileSync(join(media,"manifest.json"),JSON.stringify({sourceCommit:process.env.GITHUB_SHA||"local",screens:guides.map(g=>g.id),video:"guide-utilisateur.mp4",demo:true,narration:"Piper · fr_FR-siwis-medium",voiceDataset:"SIWIS French Speech Synthesis Database (CC BY 4.0)"}));
+ manifest.video="guide-utilisateur.mp4";
+ manifest.narration="Piper · fr_FR-siwis-medium";
+ writeFileSync(join(media,"manifest.json"),JSON.stringify(manifest));
  mkdirSync(dirname(destination),{recursive:true});rmSync(destination,{recursive:true,force:true});
  cpSync(media,destination,{recursive:true});
  console.log("Verified output: "+destination+" ("+guides.length+" chapters + actual statistics screen)");
