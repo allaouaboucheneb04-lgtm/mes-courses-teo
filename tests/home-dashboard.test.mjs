@@ -69,6 +69,13 @@ test("dashboard is rendered using live course totals and not screenshot demo val
   }
 });
 
+test("daily vehicle inspection is accessible directly from home",()=>{
+  assert.match(dashboard,/className="home-action-inspection" onClick=\{onInspection\}/);
+  assert.match(dashboard,/Vérification sommaire/);
+  assert.match(page,/onInspection=\{\(\) => \{setMobilePage\("inspection"\)/);
+  assert.match(css,/\.home-shortcuts \.home-action-inspection \{/);
+});
+
 test("daily and weekly home calculations preserve Monday airport carry and company overhead without rides",()=>{
   const start=page.indexOf("  // The homepage is driven by the same Tuesday");
   const end=page.indexOf("  const filteredExpenses = useMemo",start);
