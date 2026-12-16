@@ -310,6 +310,10 @@ final class MPTIIPrinter: NSObject, CBCentralManagerDelegate, CBPeripheralDelega
 
     private static func ascii(_ text: String) -> String {
         let replaced = text
+            .replacingOccurrences(of: "✔", with: "V")
+            .replacingOccurrences(of: "✓", with: "V")
+            .replacingOccurrences(of: "✖", with: "X")
+            .replacingOccurrences(of: "✗", with: "X")
             .replacingOccurrences(of: "œ", with: "oe")
             .replacingOccurrences(of: "Œ", with: "OE")
             .replacingOccurrences(of: "’", with: "'")
