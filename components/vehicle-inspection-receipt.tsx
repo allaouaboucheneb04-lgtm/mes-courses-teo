@@ -23,16 +23,16 @@ function ReceiptPaper({ lines }: { lines: ReceiptLine[] }) {
 function receiptImage(lines: ReceiptLine[], width: ReceiptWidth): string {
   // 203 dpi / 8 dots per mm. 58 mm rolls typically print within 48 mm.
   const pixels = width === "58" ? 384 : 576;
-  const pad = 15;
+  const pad = 12;
   const usable = pixels - 2 * pad;
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Impossible de créer l’image du reçu.");
 
   function fontFor(kind?: ReceiptLine["kind"]) {
-    if (kind === "title") return "bold 25px Arial, sans-serif";
-    if (kind === "heading") return "bold 23px Arial, sans-serif";
-    if (kind === "bold") return "bold 22px Arial, sans-serif";
+    if (kind === "title") return "bold 26px Arial, sans-serif";
+    if (kind === "heading") return "bold 21px Arial, sans-serif";
+    if (kind === "bold") return "bold 21px Arial, sans-serif";
     if (kind === "subtitle" || kind === "small") return "18px Arial, sans-serif";
     return "21px Arial, sans-serif";
   }
@@ -71,13 +71,13 @@ function receiptImage(lines: ReceiptLine[], width: ReceiptWidth): string {
       ...line,
       font,
       wrapped: line.kind === "rule" ? [] : wrappedText(line.text, font),
-      lineHeight: line.kind === "title" ? 34 : line.kind === "small" ? 25 : 30,
-      gap: line.kind === "heading" ? 11 : line.kind === "rule" ? 13 : 6,
+      lineHeight: line.kind === "title" ? 31 : line.kind === "small" || line.kind === "subtitle" ? 23 : 26,
+      gap: line.kind === "heading" ? 7 : line.kind === "rule" ? 4 : 2,
     };
   });
   const height = Math.max(100, Math.ceil(
     pad * 2 + blocks.reduce((sum, block) =>
-      sum + (block.kind === "rule" ? 16 : block.wrapped.length * block.lineHeight) + block.gap, 0),
+      sum + (block.kind === "rule" ? 10 : block.wrapped.length * block.lineHeight + (block.kind === "heading" ? 7 : 0)) + block.gap, 0),
   ));
   // Keep the image within mobile browser canvas size limits.
   if (height > 12000) throw new Error("Le ticket est trop long. Raccourcissez les remarques.");
@@ -97,11 +97,15 @@ function receiptImage(lines: ReceiptLine[], width: ReceiptWidth): string {
       context.moveTo(pad, y);
       context.lineTo(pixels - pad, y);
       context.stroke();
-      y += 12 + block.gap;
+      y += 6 + block.gap;
       continue;
     }
     context.font = block.font;
     context.fillStyle = "#000";
+    if (block.kind === "heading") {
+      y += 7;
+      context.fillRect(pad, y - 5, usable, 2);
+    }
     for (const row of block.wrapped) {
       if (block.kind === "title" || block.kind === "subtitle") {
         context.textAlign = "center";
@@ -140,10 +144,34 @@ export default function VehicleInspectionReceipt({
   const [printing, setPrinting] = useState(false);
   const [practiLink, setPractiLink] = useState<{ url: string; expiresAt: number } | null>(null);
   const [preparingPracti, setPreparingPracti] = useState(false);
+  const [preview, setPreview] = useState<{ url: string; width: ReceiptWidth; lines: ReceiptLine[] } | null>(null);
+  const [previewError, setPreviewError] = useState("");
+  const [zoomed, setZoomed] = useState(false);
+  const [relayConfigured, setRelayConfigured] = useState<boolean | null>(null);
   const requested = useRef(false);
   const jobId = useRef<string | null>(null);
   const lines = useMemo(() => printableLines(record), [record]);
   const close = useCallback(() => onClose(), [onClose]);
+  const currentPreview = preview?.width === paper && preview.lines === lines ? preview.url : null;
+
+  useEffect(() => {
+    try {
+      setPreview({ url: receiptImage(lines, paper), width: paper, lines });
+      setPreviewError("");
+    } catch (error) {
+      setPreview(null);
+      setPreviewError(error instanceof Error ? error.message : "Aperçu image indisponible.");
+    }
+  }, [lines, paper]);
+
+  useEffect(() => {
+    let active = true;
+    fetch((process.env.NEXT_PUBLIC_BASE_PATH || "") + "/practiprint-config.json", { cache: "no-store" })
+      .then(response => response.ok ? response.json() : Promise.reject())
+      .then(config => { if (active) setRelayConfigured(typeof config.relayUrl === "string" && config.relayUrl.startsWith("https://")); })
+      .catch(() => { if (active) setRelayConfigured(false); });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     const oldOverflow = document.body.style.overflow;
@@ -219,7 +247,7 @@ export default function VehicleInspectionReceipt({
       if (relay.protocol !== "https:" || relay.username || relay.password || relay.pathname !== "/" || relay.search || relay.hash) throw new Error("Adresse du relais invalide.");
       const current = auth.currentUser;
       if (!current) throw new Error("Reconnectez-vous à Mes Courses Téo.");
-      const file = dataUrlToFile(receiptImage(lines, paper), "ticket.png");
+      const file = dataUrlToFile(currentPreview || receiptImage(lines, paper), "ticket.png");
       const response = await fetch(new URL("/jobs", relay), {
         method: "POST",
         headers: { Authorization: "Bearer " + await current.getIdToken(), "Content-Type": "image/png" },
@@ -249,7 +277,7 @@ export default function VehicleInspectionReceipt({
   const shareImage = () => {
     setMessage("");
     try {
-      const dataUrl = receiptImage(lines, paper);
+      const dataUrl = currentPreview || receiptImage(lines, paper);
       const file = dataUrlToFile(
         dataUrl,
         "verification-" + record.date + "-" + record.plate.replace(/[^a-zA-Z0-9-]/g, "") + ".png",
@@ -283,24 +311,32 @@ export default function VehicleInspectionReceipt({
           <header className="inspection-receipt-header">
             <div>
               <h3 id="inspection-receipt-title">Imprimer la vérification</h3>
-              <p>Ticket thermique Bisofice · format reçu</p>
+              <p>{record.plate} · {record.date} · {record.time}</p>
             </div>
             <button type="button" onClick={close} aria-label="Fermer l’aperçu" className="inspection-receipt-close">×</button>
           </header>
           <div className="inspection-receipt-controls">
-            <label>
-              Largeur du rouleau
-              <select value={paper} onChange={(event) => { setPaper(event.target.value as ReceiptWidth); setPractiLink(null); }} disabled={preparingPracti}>
-                <option value="58">58 mm — Bisofice (recommandé)</option>
-                <option value="80">80 mm — autre imprimante</option>
-              </select>
-            </label>
-            <p>{nativePrinter
-              ? "La version iPhone envoie directement le ticket ESC/POS en Bluetooth BLE à la Bisofice MPT-II. Gardez l’imprimante allumée et déconnectez-la de nRF Connect."
-              : "Sur iPhone, utilisez PractiPrint pour la MPT-II lorsque le relais HTTPS est activé. AirPrint et le partage d’image restent disponibles."}</p>
+            <div className="inspection-receipt-options">
+              <div className="inspection-receipt-printer">
+                <strong>Bisofice MPT-II</strong>
+                <small>Rapport complet · noir et blanc</small>
+              </div>
+              <div role="group" aria-label="Largeur du rouleau" className="inspection-receipt-widths">
+                {(["58", "80"] as const).map(width => <button key={width} type="button"
+                  aria-pressed={paper === width} disabled={preparingPracti || printing}
+                  onClick={() => { setPaper(width); setPractiLink(null); setZoomed(false); }}>{width} mm</button>)}
+              </div>
+            </div>
+            <div className="inspection-receipt-preview-bar">
+              <span>{paper} mm · {paper === "58" ? "384" : "576"} pixels utiles</span>
+              <button type="button" aria-pressed={zoomed} onClick={() => setZoomed(value => !value)}>{zoomed ? "Réduire" : "Agrandir"}</button>
+            </div>
           </div>
-          <div className={"inspection-receipt-preview receipt-width-" + paper}>
-            <ReceiptPaper lines={lines} />
+          <div className={"inspection-receipt-preview receipt-width-" + paper + (zoomed ? " is-zoomed" : "")}>
+            {currentPreview ? <img className="inspection-receipt-raster" src={currentPreview} alt="Aperçu du rapport complet de vérification sommaire. Les détails sont disponibles dans le rapport textuel." /> : <>
+              {previewError && <p role="status">{previewError}</p>}
+              <ReceiptPaper lines={lines} />
+            </>}
           </div>
           {message && <p className="inspection-receipt-message" role="status">{message}</p>}
           <div className="inspection-receipt-buttons">
@@ -310,13 +346,14 @@ export default function VehicleInspectionReceipt({
               </button>
             ) : (
               <>
-                <button type="button" className="inspection-receipt-share" disabled={preparingPracti} onClick={practiLink ? openPractiPrint : preparePractiPrint}>
+                <button type="button" className="inspection-receipt-primary" disabled={preparingPracti || relayConfigured !== true} onClick={practiLink ? openPractiPrint : preparePractiPrint}>
                   {preparingPracti ? "Préparation…" : practiLink ? "Ouvrir PractiPrint" : "Imprimer avec PractiPrint"}
                 </button>
+                {relayConfigured !== true && <small className="inspection-receipt-relay-note">{relayConfigured === null ? "Vérification de PractiPrint…" : "PractiPrint : relais HTTPS non activé. Le partage reste disponible."}</small>}
                 <button type="button" className="inspection-receipt-native" onClick={() => window.print()}>
                   Imprimer (AirPrint)
                 </button>
-                <button type="button" className="inspection-receipt-share" onClick={shareImage}>
+                <button type="button" className="inspection-receipt-native" onClick={shareImage}>
                   Partager le ticket en image
                 </button>
               </>
