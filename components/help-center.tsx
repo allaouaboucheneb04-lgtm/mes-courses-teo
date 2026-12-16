@@ -26,7 +26,7 @@ function GuideVideo(){
  return <section className="help-real-video">
  <h3>Vidéo explicative · interface réelle</h3>
  {failed ? <p className="help-footnote">La vidéo enregistrée n’est pas encore disponible. Les instructions et l’accès aux vrais écrans restent disponibles ci-dessous.</p> :
- <><video controls playsInline preload="metadata" src={mediaBase+"guide-utilisateur.mp4"} poster={mediaBase+"home.png"} onError={()=>setFailed(true)}/><a href={mediaBase+"guide-utilisateur.mp4"} target="_blank" rel="noreferrer">Ouvrir la vidéo MP4</a></>}
+ <><video controls playsInline preload="metadata" src={mediaBase+"guide-utilisateur.mp4"} poster={mediaBase+"home.png"} onError={()=>setFailed(true)}/><a href={mediaBase+"guide-utilisateur.mp4"} target="_blank" rel="noreferrer">Ouvrir la vidéo MP4</a><p className="help-footnote">Narration synthétique · Piper / <a href="https://datashare.is.ed.ac.uk/handle/10283/2353" target="_blank" rel="noreferrer">SIWIS</a> · CC BY 4.0.</p></>}
  </section>;
 }
 export default function HelpCenter({onBack,onNavigate}:{onBack:()=>void;onNavigate:(page:typeof destinations[string],guide:string)=>void}){

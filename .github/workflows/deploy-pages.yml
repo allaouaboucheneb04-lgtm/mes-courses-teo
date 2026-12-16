@@ -53,7 +53,16 @@ jobs:
           npm install --prefix "$GUIDE_TOOLS" --no-package-lock playwright
           "$GUIDE_TOOLS/node_modules/.bin/playwright" install --with-deps chromium
           sudo apt-get update -qq
-          sudo apt-get install -y -qq espeak-ng ffmpeg
+          sudo apt-get install -y -qq ffmpeg
+          python3 -m venv "$GUIDE_TOOLS/voice-env"
+          "$GUIDE_TOOLS/voice-env/bin/pip" install "piper-tts==1.6.1"
+          voice_dir="$GUIDE_TOOLS/voice-model"
+          mkdir -p "$voice_dir"
+          voice_base="https://huggingface.co/rhasspy/piper-voices/resolve/0c9c5d340496a47205a799eb046aab69334a88e9/fr/fr_FR/siwis/medium"
+          curl --fail --location --retry 3 --max-time 180 "$voice_base/fr_FR-siwis-medium.onnx" -o "$voice_dir/fr_FR-siwis-medium.onnx"
+          curl --fail --location --retry 3 --max-time 60 "$voice_base/fr_FR-siwis-medium.onnx.json" -o "$voice_dir/fr_FR-siwis-medium.onnx.json"
+          export GUIDE_VOICE_MODEL="$voice_dir/fr_FR-siwis-medium.onnx"
+          export GUIDE_VOICE_PYTHON="$GUIDE_TOOLS/voice-env/bin/python"
           node scripts/capture-guide.mjs out/guide-media/v2
       - name: Vérifier les fichiers publiables
         run: |
