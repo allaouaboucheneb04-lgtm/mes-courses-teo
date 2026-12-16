@@ -1,5 +1,6 @@
 import {
   INSPECTION_GROUPS,
+  OFFICIAL_CHECKS,
   inspectionIssues,
   type VehicleInspection,
 } from "./vehicle-inspection";
@@ -14,7 +15,66 @@ export type InspectionReceiptLine = {
  * defect was reported for that item; it must not be presented as a certified
  * roadworthiness result.
  */
+function officialPrintableLines(record: VehicleInspection): InspectionReceiptLine[] {
+  const details = (value?: string) => value?.trim() || "Non renseigné";
+  const condition = (value: string) => value === "propre" ? "Propre" : value === "a-nettoyer" ? "À nettoyer" : "Non précisé";
+  const lines: InspectionReceiptLine[] = [
+    { text: "RAPPORT DE VÉRIFICATION SOMMAIRE", kind: "title" },
+    { text: "Article 55 · Grille Québec adaptée", kind: "subtitle" },
+    { text: "PARTIE A : IDENTIFICATION", kind: "heading" },
+    { text: "Date : " + record.date + " · " + record.time },
+    { text: "Chauffeur : " + record.driverName },
+    { text: "Plaque : " + record.plate, kind: "bold" },
+    { text: "Permis : " + record.permitNumber },
+    { text: "Accessoire gouvernemental : " + details(record.governmentAccessory) },
+    { text: "PARTIE B : VÉRIFICATION", kind: "heading" },
+    { text: "Odomètre : " + record.odometer + " km" },
+    { text: "12 Charge : " + (record.batteryPercent ? record.batteryPercent + " %" : "Non renseignée / sans objet") },
+    { text: "[C] Conforme · [D] Défaut · [S] Sans objet · [?] Non renseigné", kind: "small" },
+  ];
+  const statuses = record.officialChecks || {};
+  for (const check of OFFICIAL_CHECKS) {
+    const entry = statuses[check.key];
+    const code = entry?.status === "conforme" ? "C" : entry?.status === "defaut" ? "D" : entry?.status === "na" ? "S" : "?";
+    if (check.key === "qc-13a") lines.push({ text: "AUTOMOBILE ADAPTÉE SEULEMENT", kind: "heading" });
+    lines.push({ text: "[" + code + "] " + check.number + " " + check.label, kind: code === "D" || code === "?" ? "bold" : undefined });
+    if (entry?.observation?.trim()) lines.push({ text: "Obs./action : " + entry.observation.trim() });
+  }
+  lines.push(
+    { text: "ÉTAT DU VÉHICULE", kind: "heading" },
+    { text: "Propreté extérieure : " + condition(record.exteriorCondition) },
+    { text: "Propreté intérieure : " + condition(record.interiorCondition) },
+    { text: "Dommages extérieurs : " + details(record.exteriorDamage) },
+    { text: "Dommages intérieurs : " + details(record.interiorDamage) },
+    { text: "Équipement manquant : " + details(record.missingEquipment) },
+    { text: "Remarques générales : " + details(record.defectDescription) },
+    { text: "Vérification confirmée : " + (record.confirmed ? "Oui" : "Non") },
+    { text: "Signature saisie : " + details(record.signature), kind: "bold" },
+  );
+  const flagged = OFFICIAL_CHECKS.filter(check => statuses[check.key]?.status === "defaut");
+  if (flagged.length) {
+    const notice = record.officialNotice;
+    lines.push(
+      { text: "AVIS DE DÉFECTUOSITÉ MÉCANIQUE", kind: "heading" },
+      { text: "Article 59", kind: "small" },
+      ...flagged.map(check => ({ text: check.number + " " + check.label + " : " + details(statuses[check.key]?.observation) })),
+      { text: "Date de l’avis : " + details(notice?.date) },
+      { text: "Plaque : " + record.plate },
+      { text: "Propriétaire : " + details(notice?.ownerName) },
+      { text: "Attestation : " + details(notice?.attestation) },
+      { text: "Signature chauffeur : " + details(notice?.driverSignature) },
+      { text: "Date de signature : " + details(notice?.signatureDate) },
+      { text: "Preuve de transmission (référence déclarée) : " + details(notice?.transmission) },
+      { text: "Date de transmission : " + details(notice?.transmissionDate) },
+      { text: "Conserver la preuve réelle. Aucun envoi automatique.", kind: "small" },
+    );
+  }
+  lines.push({ text: "", kind: "rule" }, { text: "Mes Courses Téo · Adaptation numérique, non émise par le gouvernement.", kind: "small" });
+  return lines;
+}
+
 export function printableLines(record: VehicleInspection): InspectionReceiptLine[] {
+  if (record.officialChecks) return officialPrintableLines(record);
   const defects = new Set(record.defects ?? []);
   const issueCount = inspectionIssues({
     ...record,
