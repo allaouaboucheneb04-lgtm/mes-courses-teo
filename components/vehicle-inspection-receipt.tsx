@@ -361,6 +361,12 @@ export default function VehicleInspectionReceipt({
               </button>
             ) : (
               <>
+                <aside className="inspection-practiprint-install" aria-label="Installer PractiPrint sur iPhone">
+                  <strong>Impression Bluetooth sur iPhone / iPad</strong>
+                  <p>Installez PractiPrint gratuitement depuis l’App Store, activez le Bluetooth et choisissez votre imprimante compatible. Si l’application est déjà installée, passez directement à l’impression.</p>
+                  <a href="https://apps.apple.com/app/id6801409450" target="_blank" rel="noopener noreferrer">Télécharger PractiPrint sur l’App Store</a>
+                  <small>Application externe · iOS / iPadOS 17 ou version ultérieure. Le transfert direct nécessite un relais HTTPS actif.</small>
+                </aside>
                 <button type="button" className="inspection-receipt-primary" disabled={preparingPracti || relayConfigured !== true} onClick={practiLink ? openPractiPrint : preparePractiPrint}>
                   {preparingPracti ? "Préparation…" : practiLink ? "Ouvrir PractiPrint" : "Imprimer avec PractiPrint"}
                 </button>

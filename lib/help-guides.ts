@@ -331,7 +331,7 @@ export const HELP_GUIDES = [
       "Complétez l’identification, la date, l’heure, l’odomètre et la charge électrique si applicable.",
       "Contrôlez chaque point avant de sélectionner Conforme, Non conforme ou Sans objet lorsque possible.",
       "Ajoutez les observations, les informations de l’avis en cas de défaut, puis la signature et la confirmation.",
-      "Enregistrez et choisissez le PDF pleine page ou le ticket thermique. Sur iPhone, le relais PractiPrint doit être activé pour le transfert direct."
+      "Enregistrez et choisissez le PDF pleine page ou le ticket thermique. Sur iPhone, téléchargez gratuitement PractiPrint depuis le bouton App Store, activez le Bluetooth et sélectionnez votre imprimante compatible. Le transfert direct nécessite un relais HTTPS actif."
     ],
     "tip": "L’application ne transmet pas l’avis de défaut automatiquement. Conservez la preuve réelle et respectez les règles de sécurité."
   },
