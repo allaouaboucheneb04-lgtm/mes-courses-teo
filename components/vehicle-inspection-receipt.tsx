@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import InspectionPrintDocument from "@/components/inspection-print-document";
 import type { VehicleInspection } from "@/lib/vehicle-inspection";
 import { printableLines, type InspectionReceiptLine as ReceiptLine } from "@/lib/vehicle-inspection-report";
 import { auth } from "@/app/firebase";
@@ -139,6 +141,8 @@ export default function VehicleInspectionReceipt({
   autoPrint?: boolean;
 }) {
   const [paper, setPaper] = useState<ReceiptWidth>("58");
+  const [documentMode, setDocumentMode] = useState(!autoPrint);
+  const [portalReady, setPortalReady] = useState(false);
   const [message, setMessage] = useState("");
   const [nativePrinter, setNativePrinter] = useState(false);
   const [printing, setPrinting] = useState(false);
@@ -174,6 +178,8 @@ export default function VehicleInspectionReceipt({
   }, []);
 
   useEffect(() => {
+    setPortalReady(true);
+    document.body.classList.add("inspection-print-open");
     const oldOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (event: KeyboardEvent) => {
@@ -182,6 +188,7 @@ export default function VehicleInspectionReceipt({
     document.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = oldOverflow;
+      document.body.classList.remove("inspection-print-open");
       document.removeEventListener("keydown", onKey);
     };
   }, [close]);
@@ -316,7 +323,11 @@ export default function VehicleInspectionReceipt({
             <button type="button" onClick={close} aria-label="Fermer l’aperçu" className="inspection-receipt-close">×</button>
           </header>
           <div className="inspection-receipt-controls">
-            <div className="inspection-receipt-options">
+            <div className="inspection-print-mode" role="group" aria-label="Format d’impression">
+              <button type="button" aria-pressed={documentMode} disabled={printing || preparingPracti} onClick={() => { setDocumentMode(true); setZoomed(false); }}>PDF / feuille</button>
+              <button type="button" aria-pressed={!documentMode} disabled={printing || preparingPracti} onClick={() => { setDocumentMode(false); setZoomed(false); }}>Ticket thermique</button>
+            </div>
+            {!documentMode && <><div className="inspection-receipt-options">
               <div className="inspection-receipt-printer">
                 <strong>Bisofice MPT-II</strong>
                 <small>Rapport complet · noir et blanc</small>
@@ -330,17 +341,21 @@ export default function VehicleInspectionReceipt({
             <div className="inspection-receipt-preview-bar">
               <span>{paper} mm · {paper === "58" ? "384" : "576"} pixels utiles</span>
               <button type="button" aria-pressed={zoomed} onClick={() => setZoomed(value => !value)}>{zoomed ? "Réduire" : "Agrandir"}</button>
-            </div>
+            </div></>}
+            {documentMode && <p className="inspection-document-format">Format pleine page · Lettre (Canada) ou A4 selon l’imprimante. Le PDF est généré par le menu d’impression.</p>}
           </div>
-          <div className={"inspection-receipt-preview receipt-width-" + paper + (zoomed ? " is-zoomed" : "")}>
+          {documentMode ? <div className="inspection-receipt-preview inspection-document-preview"><InspectionPrintDocument record={record} /></div> : <div className={"inspection-receipt-preview receipt-width-" + paper + (zoomed ? " is-zoomed" : "")}>
             {currentPreview ? <img className="inspection-receipt-raster" src={currentPreview} alt="Aperçu du rapport complet de vérification sommaire. Les détails sont disponibles dans le rapport textuel." /> : <>
               {previewError && <p role="status">{previewError}</p>}
               <ReceiptPaper lines={lines} />
             </>}
-          </div>
+          </div>}
           {message && <p className="inspection-receipt-message" role="status">{message}</p>}
           <div className="inspection-receipt-buttons">
-            {nativePrinter ? (
+            {documentMode ? <>
+              <button type="button" className="inspection-receipt-primary" onClick={() => window.print()}>Imprimer / enregistrer en PDF</button>
+              <small className="inspection-receipt-relay-note">Sur iPhone, ouvrez l’aperçu dans le menu d’impression puis utilisez Partager pour enregistrer le PDF dans Fichiers.</small>
+            </> : nativePrinter ? (
               <button type="button" className="inspection-receipt-share" onClick={printDirectly} disabled={printing}>
                 {printing ? "Envoi en cours…" : "Imprimer directement (MPT-II)"}
               </button>
@@ -361,9 +376,9 @@ export default function VehicleInspectionReceipt({
           </div>
         </section>
       </div>
-      <div className={"inspection-receipt-print-area receipt-width-" + paper}>
-        <ReceiptPaper lines={lines} />
-      </div>
+      {portalReady && createPortal(<div className={"inspection-receipt-print-area " + (documentMode ? "inspection-full-page-print" : "receipt-width-" + paper)}>
+        {documentMode ? <InspectionPrintDocument record={record} /> : <ReceiptPaper lines={lines} />}
+      </div>, document.body)}
     </>
   );
 }
