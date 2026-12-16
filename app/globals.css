@@ -5778,3 +5778,10 @@ body:has(.photo-save-bar) .shell { padding-bottom: 210px; }
   .inspection-full-page-print .inspection-document-signature { break-inside:avoid; }
   .inspection-full-page-print .inspection-document-note,.inspection-full-page-print .inspection-document footer { font-size:7.5pt; }
 }
+
+
+/* Accès direct à la vérification quotidienne depuis le tableau de bord. */
+.home-shortcuts .home-action-inspection { grid-column:1 / -1; background:#eef8f6; border:1px solid #a6cfca; color:#075d61; min-height:56px; }
+.home-shortcuts .home-action-inspection span { flex:1; text-align:left; }
+.home-shortcuts .home-action-inspection svg { flex-shrink:0; }
+.home-shortcuts .home-action-inspection:focus-visible { outline:3px solid #00777d; outline-offset:2px; }
