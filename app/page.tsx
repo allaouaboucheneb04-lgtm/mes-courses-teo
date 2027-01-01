@@ -950,10 +950,17 @@ export default function Home() {
     if(!loaded || !user || !settings.assistantPayrollEnabled || !validViewerUid(settings.assistantViewerUid)) return;
     const owner=user.uid;
     const inbox=query(collection(db,"drivers",owner,"assistantPayrollInbox"),where("status","==","pending"));
-    return onSnapshot(inbox, {includeMetadataChanges:true}, snapshot=>{
+    let stopped=false;
+    let chain:Promise<void>=Promise.resolve();
+    const inFlight=new Set<string>();
+    const unsubscribe=onSnapshot(inbox, {includeMetadataChanges:true}, snapshot=>{
       if(snapshot.metadata.fromCache || syncOwner.current!==owner)return;
       for(const queued of snapshot.docs) {
-        void runTransaction(db,async transaction=>{
+        if(inFlight.has(queued.id))continue;
+        inFlight.add(queued.id);
+        chain=chain.then(async()=>{
+        if(stopped || syncOwner.current!==owner)return;
+        await runTransaction(db,async transaction=>{
           const source=await transaction.get(doc(db,"drivers",owner,"data","app"));
           const pending=await transaction.get(queued.ref);
           if(!source.exists()||!pending.exists())return false;
@@ -972,9 +979,11 @@ export default function Home() {
           publishAssistantReport(transaction,owner,result,remote);
           transaction.update(queued.ref,{status:"imported",rawText:"",processedAt:serverTimestamp()});
           return true;
-        }).then(imported=>{if(imported&&syncOwner.current===owner)setAssistantPayrollNotice("Une fiche de paie de l’assistant a été importée. Consultez Vérifier Paie.");}).catch(()=>{if(syncOwner.current===owner)setAssistantPayrollNotice("Import assistant en attente : reconnectez-vous pour réessayer.");});
+        }).then(imported=>{if(imported&&syncOwner.current===owner)setAssistantPayrollNotice("Une fiche de paie de l’assistant a été importée. Consultez Vérifier Paie.");});
+        }).catch(()=>{if(syncOwner.current===owner)setAssistantPayrollNotice("Import assistant en attente : reconnectez-vous pour réessayer.");}).finally(()=>{inFlight.delete(queued.id);});
       }
     },()=>{if(syncOwner.current===owner)setAssistantPayrollNotice("Impossible de charger les fiches de l’assistant.");});
+    return ()=>{stopped=true;unsubscribe();};
   },[loaded,user,settings.assistantPayrollEnabled,settings.assistantViewerUid]);
   useEffect(() => {
     const retry = () => setSyncRetry(value => value + 1);
