@@ -7,13 +7,14 @@ const money=(n:number)=>new Intl.NumberFormat('fr-CA',{style:'currency',currency
 const billPattern=/^BILL\d{1,20}$/;
 export default function AssistantPayrollReader({db,driver,viewer}:{db:Firestore;driver:string;viewer:string}) {
  const [bill,setBill]=useState('');const [file,setFile]=useState<File|null>(null);const [busy,setBusy]=useState(false);const [message,setMessage]=useState('');
+ const [importedBills,setImportedBills]=useState<{from:string;through:string;ids:string[]}|null>(null);
  const [analysis,setAnalysis]=useState<{statement:PayStatement;report:PayrollReport}|null>(null);const generation=useRef(0);
- const clear=()=>{generation.current++;setAnalysis(null);setFile(null);setBill('');setMessage('');};
+ const clear=()=>{generation.current++;setAnalysis(null);setFile(null);setBill('');setMessage('');setImportedBills(null);};
  useEffect(()=>{const onVisibility=()=>{if(document.visibilityState!=='visible')clear();};document.addEventListener('visibilitychange',onVisibility);return ()=>{generation.current++;document.removeEventListener('visibilitychange',onVisibility);};},[]);
  const reportRef=()=>doc(db,'drivers',driver,'assistantPayroll','report');
  async function checkAccess() {
-  const g=++generation.current;setBusy(true);setMessage('');setAnalysis(null);
-  try {const snapshot=await getDocFromServer(reportRef());const data=snapshot.data();if(!data||data.viewerUid!==viewer||data.version!==1)throw new Error('invalid');if(g===generation.current)setMessage(data.complete?`Accès paie confirmé · courses du ${data.from} au ${data.through}.`:'Accès paie confirmé, mais couverture incomplète.');}
+  const g=++generation.current;setBusy(true);setMessage('');setAnalysis(null);setImportedBills(null);
+  try {const snapshot=await getDocFromServer(reportRef());const data=snapshot.data();if(!data||data.viewerUid!==viewer||data.version!==1||!Array.isArray(data.bills)||!data.bills.every((id:unknown)=>typeof id==='string'&&billPattern.test(id)))throw new Error('invalid');if(g===generation.current){setMessage(data.complete?`Accès paie confirmé · courses du ${data.from} au ${data.through}.`:'Accès paie confirmé, mais couverture incomplète.');setImportedBills({from:data.from,through:data.through,ids:[...new Set<string>(data.bills)].sort()});}}
   catch {if(g===generation.current)setMessage('Accès paie non activé ou rapport non actualisé.');}finally{setBusy(false);}
  }
  async function analyze() {
@@ -55,6 +56,7 @@ export default function AssistantPayrollReader({db,driver,viewer}:{db:Firestore;
  <label>Fiche PDF Téo<input type="file" accept="application/pdf,.pdf" disabled={busy} onChange={e=>{setFile(e.target.files?.[0]||null);setAnalysis(null);setMessage('');}} /></label>
  <button type="button" onClick={analyze} disabled={busy||!file||!billPattern.test(bill)}>Analyser et vérifier la fiche</button>
  {message&&<p role="status">{message}</p>}
+ {importedBills&&<details open><summary>Fiches BILL déjà enregistrées : {importedBills.ids.length}</summary><p>Périmètre du rapport : {importedBills.from} au {importedBills.through}. Les références ne prouvent pas la réception bancaire.</p><ul aria-label="Références des fiches enregistrées">{importedBills.ids.map(id=><li key={id}>{id}</li>)}</ul></details>}
  {analysis&&result&&audit&&<div><h3>{analysis.statement.id}</h3><p>Période {analysis.statement.periodStart} au {analysis.statement.periodEnd}. Total imprimé : {audit.declared===null?'non lisible':money(audit.declared/100)}. Paiements indiqués : {money(analysis.statement.paidAmount)} (non confirmés en banque).</p>
  <p>Contrôle arithmétique : {audit.status==='ok'?'conforme':audit.status==='difference'?'écart détecté':'incomplet'}. Lignes conformes {result.rows.filter(x=>x.status==='ok').length}/{result.rows.length}; écarts {result.rows.filter(x=>x.status==='different').length}; absentes de l’app {result.rows.filter(x=>x.status==='missing-app').length}; non retrouvées sur cette fiche {result.missingPay.length} (peuvent être payées ultérieurement).</p>
  <ul>{result.rows.filter(x=>x.status!=='ok').map((x,i)=><li key={i}>{x.row.date} · {x.row.key} · fiche {money(x.row.amount+x.row.tip)} · {x.course?'app '+money(x.course.amount+x.course.tip):'absente de l’app'}</li>)}{result.missingPay.map((c,i)=><li key={'m'+i}>{c.date} · {c.hob||c.teoId||c.couponNumber||'course carte'} · {money(c.amount+c.tip)} non retrouvée sur cette fiche</li>)}</ul>
