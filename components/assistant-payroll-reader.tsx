@@ -27,7 +27,7 @@ export default function AssistantPayrollReader({db,driver,viewer}:{db:Firestore;
    const text=await readPayrollPdf(file);if(text.length>120000)throw new Error('Fiche trop longue.');
    const statement=parsePayrollText(text,`${bill}.pdf`);
    if(statement.id!==bill)throw new Error('Le numéro BILL du PDF ne correspond pas au courriel.');
-   if(!comparePayrollReport(data as PayrollReport,statement))throw new Error('Les dates de cette fiche ne sont pas couvertes par le rapport.');
+   if(!comparePayrollReport(data as PayrollReport,statement) && !(data.complete===true && statement.periodEnd && statement.periodEnd<data.from))throw new Error('Les dates de cette fiche ne sont pas couvertes par le rapport.');
    if(g===generation.current)setAnalysis({statement,report:data as PayrollReport});
   }catch(err){if(g===generation.current)setMessage(err instanceof Error?err.message:'Lecture impossible.');}finally{setBusy(false);}
  }
@@ -37,7 +37,7 @@ export default function AssistantPayrollReader({db,driver,viewer}:{db:Firestore;
    const statement=analysis.statement;
    const result=await runTransaction(db,async tx=>{
     const latest=await tx.get(reportRef());const data=latest.data();
-    if(!data||data.viewerUid!==viewer||data.version!==1||!comparePayrollReport(data as PayrollReport,statement))throw new Error('Rapport non disponible ou dates hors périmètre.');
+    if(!data||data.viewerUid!==viewer||data.version!==1||(!comparePayrollReport(data as PayrollReport,statement)&&!(data.complete===true&&statement.periodEnd&&statement.periodEnd<data.from)))throw new Error('Rapport non disponible ou dates hors périmètre.');
     const ref=doc(db,'drivers',driver,'assistantPayrollInbox',statement.id);const exists=await tx.get(ref);
     if(exists.exists())return {status:exists.data().status,report:data as PayrollReport};
     if((data.bills as string[]).includes(statement.id))return {status:'duplicate',report:data as PayrollReport};
@@ -55,11 +55,13 @@ export default function AssistantPayrollReader({db,driver,viewer}:{db:Firestore;
  <label>Référence BILL du courriel<input value={bill} disabled={busy} onChange={e=>{setBill(e.target.value.trim().toUpperCase());setAnalysis(null);setMessage('');}} placeholder="BILL…" /></label>
  <label>Fiche PDF Téo<input type="file" accept="application/pdf,.pdf" disabled={busy} onChange={e=>{setFile(e.target.files?.[0]||null);setAnalysis(null);setMessage('');}} /></label>
  <button type="button" onClick={analyze} disabled={busy||!file||!billPattern.test(bill)}>Analyser et vérifier la fiche</button>
+ <button type="button" disabled={busy||!billPattern.test(bill)} onClick={async()=>{const g=++generation.current;setBusy(true);setMessage('');try{const snap=await getDocFromServer(doc(db,'drivers',driver,'assistantPayrollInbox',bill));if(g===generation.current)setMessage(!snap.exists()?'Aucun dépôt assistant pour cette référence.':snap.data().status==='imported'?'Fiche importée dans Vérifier Paie.':snap.data().status==='duplicate'?'Fiche déjà présente dans Vérifier Paie : aucun doublon créé.':snap.data().status==='pending'?'Fiche en attente de synchronisation du chauffeur.':'Fiche non importée : vérification requise.');}catch{if(g===generation.current)setMessage('Statut du dépôt inaccessible.');}finally{setBusy(false);}}}>Vérifier le statut du dépôt</button>
  {message&&<p role="status">{message}</p>}
  {importedBills&&<details open><summary>Fiches BILL déjà enregistrées : {importedBills.ids.length}</summary><p>Périmètre du rapport : {importedBills.from} au {importedBills.through}. Les références ne prouvent pas la réception bancaire.</p><ul aria-label="Références des fiches enregistrées">{importedBills.ids.map(id=><li key={id}>{id}</li>)}</ul></details>}
- {analysis&&result&&audit&&<div><h3>{analysis.statement.id}</h3><p>Période {analysis.statement.periodStart} au {analysis.statement.periodEnd}. Total imprimé : {audit.declared===null?'non lisible':money(audit.declared/100)}. Paiements indiqués : {money(analysis.statement.paidAmount)} (non confirmés en banque).</p>
- <p>Contrôle arithmétique : {audit.status==='ok'?'conforme':audit.status==='difference'?'écart détecté':'incomplet'}. Lignes conformes {result.rows.filter(x=>x.status==='ok').length}/{result.rows.length}; écarts {result.rows.filter(x=>x.status==='different').length}; absentes de l’app {result.rows.filter(x=>x.status==='missing-app').length}; non retrouvées sur cette fiche {result.missingPay.length} (peuvent être payées ultérieurement).</p>
- <ul>{result.rows.filter(x=>x.status!=='ok').map((x,i)=><li key={i}>{x.row.date} · {x.row.key} · fiche {money(x.row.amount+x.row.tip)} · {x.course?'app '+money(x.course.amount+x.course.tip):'absente de l’app'}</li>)}{result.missingPay.map((c,i)=><li key={'m'+i}>{c.date} · {c.hob||c.teoId||c.couponNumber||'course carte'} · {money(c.amount+c.tip)} non retrouvée sur cette fiche</li>)}</ul>
+ {analysis&&audit&&<div><h3>{analysis.statement.id}</h3><p>Période {analysis.statement.periodStart} au {analysis.statement.periodEnd}. Total imprimé : {audit.declared===null?'non lisible':money(audit.declared/100)}. Paiements indiqués : {money(analysis.statement.paidAmount)} (non confirmés en banque).</p>
+ <p>Contrôle arithmétique : {audit.status==='ok'?'conforme':audit.status==='difference'?'écart détecté':'incomplet'}.</p>
+ {result?<><p>Lignes conformes {result.rows.filter(x=>x.status==='ok').length}/{result.rows.length}; écarts {result.rows.filter(x=>x.status==='different').length}; absentes de l’app {result.rows.filter(x=>x.status==='missing-app').length}; non retrouvées sur cette fiche {result.missingPay.length} (peuvent être payées ultérieurement).</p>
+ <ul>{result.rows.filter(x=>x.status!=='ok').map((x,i)=><li key={i}>{x.row.date} · {x.row.key} · fiche {money(x.row.amount+x.row.tip)} · {x.course?'app '+money(x.course.amount+x.course.tip):'absente de l’app'}</li>)}{result.missingPay.map((c,i)=><li key={'m'+i}>{c.date} · {c.hob||c.teoId||c.couponNumber||'course carte'} · {money(c.amount+c.tip)} non retrouvée sur cette fiche</li>)}</ul></>:<p>Fiche antérieure au rapport de 90 jours. Comparaison des courses non disponible côté lecteur; la fiche sera vérifiée dans « Vérifier Paie » lors de l’import par le compte chauffeur, avec contrôle anti-doublon.</p>}
  <p>Le téléchargement d’un avis ne confirme pas un dépôt bancaire. Les écarts ne modifient pas les montants de tes courses.</p><button type="button" disabled={busy} onClick={submit}>Déposer la fiche pour import</button></div>}
  </section>;
 }
