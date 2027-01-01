@@ -11,6 +11,11 @@ export default function AssistantPayrollReader({db,driver,viewer}:{db:Firestore;
  const clear=()=>{generation.current++;setAnalysis(null);setFile(null);setBill('');setMessage('');};
  useEffect(()=>{const onVisibility=()=>{if(document.visibilityState!=='visible')clear();};document.addEventListener('visibilitychange',onVisibility);return ()=>{generation.current++;document.removeEventListener('visibilitychange',onVisibility);};},[]);
  const reportRef=()=>doc(db,'drivers',driver,'assistantPayroll','report');
+ async function checkAccess() {
+  const g=++generation.current;setBusy(true);setMessage('');setAnalysis(null);
+  try {const snapshot=await getDocFromServer(reportRef());const data=snapshot.data();if(!data||data.viewerUid!==viewer||data.version!==1)throw new Error('invalid');if(g===generation.current)setMessage(data.complete?`Accès paie confirmé · courses du ${data.from} au ${data.through}.`:'Accès paie confirmé, mais couverture incomplète.');}
+  catch {if(g===generation.current)setMessage('Accès paie non activé ou rapport non actualisé.');}finally{setBusy(false);}
+ }
  async function analyze() {
   if(!file||!billPattern.test(bill)||busy)return;
   const g=++generation.current;setBusy(true);setAnalysis(null);setMessage('');
@@ -45,6 +50,7 @@ export default function AssistantPayrollReader({db,driver,viewer}:{db:Firestore;
  const result=analysis&&comparePayrollReport(analysis.report,analysis.statement);
  const audit=analysis&&auditPayrollTotal(analysis.statement.rawText);
  return <section style={{marginTop:30,border:'1px solid #b9d7d5',borderRadius:12,padding:16}}><h2>Vérification des paies Téo</h2><p>Permission distincte du rapport financier. Comparaison et dépôt de fiches, aucune écriture directe dans les courses.</p>
+ <button type="button" disabled={busy} onClick={checkAccess}>Tester l’accès aux paies</button>
  <label>Référence BILL du courriel<input value={bill} disabled={busy} onChange={e=>{setBill(e.target.value.trim().toUpperCase());setAnalysis(null);setMessage('');}} placeholder="BILL…" /></label>
  <label>Fiche PDF Téo<input type="file" accept="application/pdf,.pdf" disabled={busy} onChange={e=>{setFile(e.target.files?.[0]||null);setAnalysis(null);setMessage('');}} /></label>
  <button type="button" onClick={analyze} disabled={busy||!file||!billPattern.test(bill)}>Analyser et vérifier la fiche</button>
