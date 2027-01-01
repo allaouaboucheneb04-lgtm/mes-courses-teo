@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import { getAuth, onAuthStateChanged, signInAnonymously, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
+import AssistantPayrollReader from '@/components/assistant-payroll-reader';
 import { firebaseConfig } from '../firebase';
 import { validViewerUid, type AssistantFinanceReport } from '@/lib/assistant-finance';
 
@@ -72,6 +73,7 @@ export default function AssistantPage() {
       <button disabled={busy || !validViewerUid(driver) || driver===viewer.uid} onClick={load}>Lire / actualiser le rapport</button>
       <button type="button" disabled={busy} onClick={()=>void signOut(getAuth(viewerApp()))}>Déconnecter le lecteur</button>
     </>}
+    {viewer && validViewerUid(driver) && driver!==viewer.uid && <AssistantPayrollReader key={viewer.uid+driver} db={getFirestore(viewerApp())} driver={driver} viewer={viewer.uid}/>}
     {message && <p role="status">{message}</p>}
     {report && <section><h2>Rapport au {report.through}</h2><p>Montants inscrits dans Mes Courses Téo à partir du 4 janvier 2027, selon ses paramètres actuels (première semaine partielle). Les semaines sans course enregistrée ne prouvent pas une absence de revenus. Net d'exploitation avant financement et assurance enregistrés.</p>
       {report.weeks.length===0?<p>Aucune semaine couverte pour le moment.</p>:<div style={{overflowX:'auto'}}><table style={{borderCollapse:'collapse',width:'100%'}}><thead><tr>{['Début','Fin','Jours','Courses','Brut','Frais service','Perceptions','Aéroport','Compagnie','Autres dépenses','Financement/location','Assurance','Net exploitation','Net après dépenses'].map(x=><th key={x} style={{padding:8,textAlign:'left',borderBottom:'1px solid #ccc'}}>{x}</th>)}</tr></thead><tbody>{report.weeks.map(w=><tr key={w.start}>{[w.start,w.end,w.daysWorked,w.courseCount,currency(w.gross),currency(w.serviceFees),currency(w.perceptions),currency(w.airportLevies),currency(w.companyFee),currency(w.otherExpenses),currency(w.vehicleFinancing),currency(w.vehicleInsurance),currency(w.operatingNet),currency(w.netAfterAllRecordedExpenses)].map((x,i)=><td key={i} style={{padding:8,borderBottom:'1px solid #ddd',whiteSpace:'nowrap'}}>{x}</td>)}</tr>)}</tbody></table></div>}

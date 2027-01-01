@@ -1,4 +1,4 @@
-const CACHE = "mes-courses-teo-v19-assistant-finance";
+const CACHE = "mes-courses-teo-v20-assistant-payroll";
 const SHARE_CACHE = "mes-courses-teo-shared-pdf-v1";
 const BASE = new URL(self.registration.scope).pathname.replace(/\/$/, "");
 const HOME = `${BASE}/`;

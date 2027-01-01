@@ -17,5 +17,34 @@ service cloud.firestore {
         && currentDriverState().data.settings.assistantViewerUid == request.auth.uid
         && currentDriverState().data.updatedAt == resource.data.sourceUpdatedAt;
     }
+    // Separate owner opt-in. A reader cannot update/delete an inbox entry,
+    // directly change the owner app data, list other bills, or share access.
+    function payrollGrant(driverId) {
+      let state = get(/databases/$(database)/documents/drivers/$(driverId)/data/app).data;
+      return request.auth != null && request.auth.uid != driverId
+        && state.settings.assistantPayrollEnabled == true
+        && state.settings.assistantViewerUid == request.auth.uid;
+    }
+    function payrollFresh(driverId) {
+      let state = get(/databases/$(database)/documents/drivers/$(driverId)/data/app).data;
+      let report = get(/databases/$(database)/documents/drivers/$(driverId)/assistantPayroll/report).data;
+      return report.viewerUid == request.auth.uid && report.sourceUpdatedAt == state.updatedAt;
+    }
+    match /drivers/{driverId}/assistantPayroll/report {
+      allow get: if payrollGrant(driverId) && payrollFresh(driverId);
+    }
+    match /drivers/{driverId}/assistantPayrollInbox/{billId} {
+      allow get: if payrollGrant(driverId) && billId.matches('BILL[0-9]{1,20}');
+      allow create: if payrollGrant(driverId) && payrollFresh(driverId)
+        && billId.matches('BILL[0-9]{1,20}')
+        && request.resource.data.keys().hasOnly(['viewerUid','status','rawText','createdAt'])
+        && request.resource.data.keys().hasAll(['viewerUid','status','rawText','createdAt'])
+        && request.resource.data.viewerUid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.rawText is string
+        && request.resource.data.rawText.size() > 0
+        && request.resource.data.rawText.size() <= 120000
+        && request.resource.data.createdAt == request.time;
+    }
   }
 }

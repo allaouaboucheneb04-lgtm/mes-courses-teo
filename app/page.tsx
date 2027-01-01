@@ -1,7 +1,5 @@
 "use client";
 import { isExactPayrollMatch, matchPayrollRows } from "@/lib/payroll-matching";
-import { extractAdaptedPayrollRows } from "@/lib/adapted-payroll";
-import { extractPayrollTransfers, summarizePayrollTransfers, type PayrollTransfer } from "@/lib/payroll-payments";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   createUserWithEmailAndPassword,
@@ -14,7 +12,9 @@ import {
   updateProfile,
   type User,
 } from "firebase/auth";
-import { doc, onSnapshot, runTransaction, serverTimestamp, type Transaction } from "firebase/firestore";
+import { doc, collection, query, where, onSnapshot, runTransaction, serverTimestamp, type Transaction } from "firebase/firestore";
+import { parsePayrollText, readPayrollPdf, auditPayrollTotal, type PayRow, type PayStatement } from "@/lib/payroll-document";
+import { normalizeHob, isCouponPayRow, isDepositedCoupon, isPayrollCourse, payrollCourseMatchesRow, payrollDifference, buildPayrollReport } from "@/lib/assistant-payroll";
 import { buildAssistantFinanceReport, validViewerUid } from "@/lib/assistant-finance";
 import { auth, db } from "./firebase";
 import { matchesHistoryType, matchesHistorySearch, type HistoryTypeFilter } from "@/lib/history-search";
@@ -22,11 +22,10 @@ import { matchesHistoryPayment, type HistoryPaymentFilter } from "@/lib/history-
 import { availableCustomPaymentMethods, customPaymentFeeAmount, customPaymentNameError, customPaymentRateError, formatPaymentMethodName, getCustomPaymentRate, isStandardPaymentMethod, normalizeCustomPaymentFees, normalizeCustomPaymentMethods, samePaymentMethod, setCustomPaymentRate } from "@/lib/custom-payments";
 import { matchesCourseActivity, type CourseActivity } from "@/lib/course-activity";
 import { getPayrollCourseDates } from "@/lib/payroll-dates";
-import { extractCardPayrollRows } from "@/lib/card-payroll";
 import { expenseTotal, weeklyCompanyFeeTotal } from "@/lib/expenses";
 import { airportLevyTotal, airportLevyDayBreakdown, airportLevyAccountingDate } from "@/lib/airport-levy";
 import { isCardPayment, isImportableTeoPayment } from "@/lib/teo-payment";
-import { cardPayrollDifference, resolvePhotoTip } from "@/lib/photo-tip";
+import { resolvePhotoTip } from "@/lib/photo-tip";
 import { parsePhotoDate } from "@/lib/photo-date";
 import SevPage, { SevCheckbox } from "@/components/sev-page";
 import VehicleInspectionPage from "@/components/vehicle-inspection-page";
@@ -43,9 +42,8 @@ import PayrollOverview from "@/components/payroll-overview";
 import { mergeDriverData, mergeDriverDataPreferLocal, sameData, SyncConflict } from "@/lib/sync-merge";
 import { reconcileVerification } from "@/lib/verification";
 import { photoCandidateError, photoDuplicateStatus, photoCategory, photoScreenContent, uniquePhotoCandidates, photoPreviewDuplicateStatus } from "@/lib/photo-import";
-import { defaultTaxiCategory, retainBankReceipt, validBankReceipt, type BankReceipt } from "@/lib/payroll-summary";
+import { defaultTaxiCategory, retainBankReceipt, validBankReceipt } from "@/lib/payroll-summary";
 import {
-  extractCouponPayrollRows,
   normalizeCouponReference,
 } from "@/lib/coupon-payroll";
 type CouponStatus = "deposited" | "pending" | "fuel";
@@ -97,33 +95,6 @@ type TaxiExpense = {
   payment: "Carte" | "Espèces" | "Compte bancaire";
   note?: string;
 };
-type PayRow = {
-  key: string;
-  type: "taxi" | "adapte";
-  date: string;
-  amount: number;
-  tip: number;
-  paymentKind?: "card" | "coupon";
-  couponNumber?: string;
-  couponAccount?: string;
-};
-type PayStatement = {
-  id: string;
-  fileName: string;
-  importedAt: string;
-  invoiceDate: string;
-  periodStart: string;
-  periodEnd: string;
-  subtotal: number;
-  total: number;
-  paidDate: string;
-  paidAmount: number;
-  payments?: PayrollTransfer[];
-  bankReceipt?: BankReceipt | null;
-  amountDue: number;
-  rows: PayRow[];
-  rawText: string;
-};
 type AppSettings = {
   cardFee: number;
   machineFee: number;
@@ -141,6 +112,7 @@ type AppSettings = {
   customPaymentMethods: string[];
   customPaymentFees: Record<string, number>;
   assistantViewerUid?: string | null;
+  assistantPayrollEnabled?: boolean;
 };
 type PhotoCourse = {
   id: string;
@@ -170,6 +142,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   customPaymentMethods: [],
   customPaymentFees: {},
   assistantViewerUid: null,
+  assistantPayrollEnabled: false,
 };
 const GOAL_DAYS = [
   "Lundi",
@@ -296,18 +269,6 @@ const couponStatusOf = (course: Course): CouponStatus =>
   course.couponStatus === "deposited" || course.couponStatus === "fuel"
     ? course.couponStatus
     : "pending";
-const normalizeHob = (value?: string) =>
-  (value || "").trim().toUpperCase().replace(/\s+/g, "");
-const isCouponPayRow = (row: PayRow) =>
-  row.type === "taxi" && row.paymentKind === "coupon";
-const isDepositedCoupon = (course: Course) =>
-  course.type === "taxi" &&
-  course.payment === "Coupon" &&
-  couponStatusOf(course) === "deposited";
-const isPayrollCourse = (course: Course) =>
-  course.type === "adapte" ||
-  isCardPayment(course.payment) ||
-  isDepositedCoupon(course);
 const payRowTitle = (row: PayRow) => {
   if (row.type === "adapte") return row.key;
   if (isCouponPayRow(row))
@@ -315,33 +276,6 @@ const payRowTitle = (row: PayRow) => {
   return row.key === "Course carte"
     ? "Course Téo / carte"
     : `Course Téo ${row.key}`;
-};
-const payrollCourseMatchesRow = (course: Course, row: PayRow) => {
-  if (course.type !== row.type || course.date !== row.date) return false;
-  if (row.type === "adapte")
-    return normalizeHob(row.key) === normalizeHob(course.hob);
-  if (isCouponPayRow(row)) {
-    if (!isDepositedCoupon(course)) return false;
-    const rowCoupon = normalizeCouponReference(row.couponNumber || row.key);
-    const rowAccount = normalizeCouponReference(row.couponAccount);
-    const courseCoupon = normalizeCouponReference(course.couponNumber);
-    const courseAccount = normalizeCouponReference(course.couponAccount);
-    if (!rowCoupon && !rowAccount) return false;
-    return (
-      (!rowCoupon || rowCoupon === courseCoupon) &&
-      (!rowAccount || rowAccount === courseAccount)
-    );
-  }
-  return (
-    isCardPayment(course.payment) &&
-    (!course.teoId || course.teoId === row.key)
-  );
-};
-const payrollDifference = (course: Course, row: PayRow) => {
-  if (row.type === "adapte") return Math.abs(course.amount - row.amount);
-  if (isCouponPayRow(row))
-    return Math.abs(course.amount + course.tip - (row.amount + row.tip));
-  return cardPayrollDifference(course, row);
 };
 const round2 = (value: number) =>
   Math.round((value + Number.EPSILON) * 100) / 100;
@@ -588,49 +522,6 @@ function TaxiVoiceEntry({ onAmounts }: { onAmounts: (values: { amount: string; t
 
 // Independent invoice arithmetic: printed line totals already include applicable
 // taxes. Never deduct fees or add taxes to these amounts a second time.
-function auditPayrollTotal(rawText: string) {
-  const text = (rawText || "").replace(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g, "").replace(/[\u00a0\u202f]/g, " ").replace(/\u2212/g, "-");
-  const amount = "([+-]?\\s*(?:\\d{1,3}(?: \\d{3})+|\\d+)[,.]\\d{2})";
-  const cents = (value: string) => Math.round(Number(value.replace(/\s/g, "").replace(",", ".")) * 100);
-  const subtotalMatch = new RegExp("\\bSous[- ]total\\s+" + amount + "\\s*\\$", "i").exec(text);
-  const afterSubtotal = subtotalMatch ? text.slice(subtotalMatch.index + subtotalMatch[0].length) : "";
-  const totalMatch = new RegExp("(?:^|\\s)Total\\s+" + amount + "\\s*\\$", "i").exec(afterSubtotal);
-  const declared = totalMatch ? cents(totalMatch[1]) : null;
-  const beforeSubtotal = subtotalMatch ? text.slice(0, subtotalMatch.index) : text;
-  const blocks = beforeSubtotal.split(/(?=\[[A-Z0-9_-]{2,20}\])/).filter(block => /^\[[A-Z0-9_-]{2,20}\]/.test(block));
-  let lines = 0, recognized = 0;
-  for (const block of blocks) {
-    const unit = new RegExp("(?:^|\\s)[+-]?\\d+\\s+" + amount + "(?=\\s|\\$|$)").exec(block);
-    if (!unit) continue;
-    const rest = block.slice(unit.index + unit[0].length);
-    const printed = new RegExp(amount + "\\s*\\$").exec(rest);
-    if (!printed) continue;
-    lines += cents(printed[1]);
-    recognized++;
-  }
-  const lineTotal = subtotalMatch && blocks.length > 0 && recognized === blocks.length ? lines : null;
-  const taxesText = totalMatch ? afterSubtotal.slice(0, totalMatch.index) : "";
-  const taxPattern = new RegExp("\\b(?:TPS|TVQ)(?:\\s+(?:TAXI|STM))?\\s+\\d+(?:[.,]\\d+)?\\s*%\\s*" + amount + "\\s*\\$", "gi");
-  const taxMatches = [...taxesText.matchAll(taxPattern)];
-  const taxRemainder = taxesText.replace(taxPattern, "").trim();
-  const taxes = totalMatch && !taxRemainder ? taxMatches.reduce((sum, match) => sum + cents(match[1]), 0) : null;
-  const subtotal = subtotalMatch ? cents(subtotalMatch[1]) : null;
-  const taxTotal = subtotal !== null && taxes !== null ? subtotal + taxes : null;
-  const afterTotal = totalMatch ? afterSubtotal.slice(totalMatch.index + totalMatch[0].length) : "";
-  const dueMatch = new RegExp("Montant\\s+d[ûu]\\s+" + amount + "\\s*\\$", "i").exec(afterTotal);
-  const paymentText = dueMatch ? afterTotal.slice(0, dueMatch.index) : afterTotal;
-  const paymentPattern = new RegExp("Pay[ée]\\s+le\\s+\\d{4}-\\d{2}-\\d{2}\\s+" + amount + "\\s*\\$", "gi");
-  const payments = [...paymentText.matchAll(paymentPattern)];
-  const paymentRemainder = paymentText.replace(paymentPattern, "").trim();
-  const paid = dueMatch && !paymentRemainder ? payments.reduce((sum, match) => sum + cents(match[1]), 0) : null;
-  const due = dueMatch ? cents(dueMatch[1]) : null;
-  const paymentTotal = paid !== null && due !== null ? paid + due : null;
-  const checks = [lineTotal, taxTotal, paymentTotal];
-  const status = declared !== null && checks.some(value => value !== null && value !== declared) ? "difference" :
-    declared !== null && checks.every(value => value !== null) ? "ok" : "unknown";
-  return { declared, lineTotal, subtotal, taxes, taxTotal, paid, due, paymentTotal, status, recognized, count: blocks.length };
-}
-
 // Track flagged adapted rides independently of the normal verification flags.
 // A higher invoice amount is evidence of an increase, not proof of its cause.
 function mileagePayrollCheck(course: Course, courses: Course[], statements: PayStatement[]) {
@@ -795,7 +686,15 @@ export default function Home() {
     setCourses(data.courses); setExpenses(data.expenses); setSettings(data.settings); setPayStatements(data.payStatements); setInspections(data.inspections); setRenewals(data.renewals);
   };
 
+  const publishAssistantPayrollReport = (transaction: Transaction, ownerUid: string, data: DriverData, revision: unknown, previous: DriverData | null) => {
+    const ref=doc(db,"drivers",ownerUid,"assistantPayroll","report");
+    if(data.settings.assistantPayrollEnabled===true && validViewerUid(data.settings.assistantViewerUid) && data.settings.assistantViewerUid!==ownerUid) {
+      try { transaction.set(ref,{viewerUid:data.settings.assistantViewerUid, sourceUpdatedAt:revision, ...buildPayrollReport(data.courses,data.payStatements,today())}); }
+      catch(error) { console.warn("Rapport paie non actualisé", error); }
+    } else if(previous?.settings.assistantPayrollEnabled===true) transaction.delete(ref);
+  };
   const publishAssistantReport = (transaction: Transaction, ownerUid: string, data: DriverData, previous: DriverData | null) => {
+    publishAssistantPayrollReport(transaction,ownerUid,data,serverTimestamp(),previous);
     const viewer = data.settings.assistantViewerUid;
     const reportRef = doc(db, "drivers", ownerUid, "assistantFinance", "report");
     if (validViewerUid(viewer) && viewer !== ownerUid) {
@@ -815,7 +714,7 @@ export default function Home() {
       setAssistantMessage("Code incorrect : utilisez le code du lecteur dédié, pas celui de votre compte."); return;
     }
     if (!window.confirm(viewer === null ? "Retirer immédiatement l’accès au rapport financier au prochain enregistrement en ligne ?" : "Autoriser ce lecteur à consulter uniquement vos totaux financiers 2027 ? Aucun détail de course ni autre compte ne sera partagé.")) return;
-    setSettings(current => ({ ...current, assistantViewerUid: viewer }));
+    setSettings(current => ({ ...current, assistantViewerUid: viewer, assistantPayrollEnabled: false }));
     setAssistantUidInput("");
     setAssistantMessage("Vérifiez que les réglages sont indiqués comme enregistrés avant de quitter cette page.");
   };
@@ -830,6 +729,7 @@ export default function Home() {
         const remote = normalizeData(source.data());
         const viewerUid = remote.settings.assistantViewerUid;
         if (!validViewerUid(viewerUid) || viewerUid === currentOwner || !source.data().updatedAt) throw new Error("invalid grant");
+        publishAssistantPayrollReport(transaction,currentOwner,remote,source.data().updatedAt,remote);
         transaction.set(doc(db, "drivers", currentOwner, "assistantFinance", "report"), {
           viewerUid, sourceUpdatedAt: source.data().updatedAt,
           ...buildAssistantFinanceReport(remote.courses, remote.expenses, remote.settings, today(), serviceFee),
@@ -954,6 +854,7 @@ export default function Home() {
           migratedLegacy = true;
           // Never inherit a sharing grant from local legacy data on a different account.
           migrated.settings.assistantViewerUid = null;
+          migrated.settings.assistantPayrollEnabled = false;
           transaction.set(stateRef, { ...migrated, ownerEmail: owner.email || "", updatedAt: serverTimestamp() });
           return migrated;
         });
@@ -1044,6 +945,37 @@ export default function Home() {
     }, 500);
     return () => window.clearTimeout(timer);
   }, [courses, expenses, settings, payStatements, inspections, renewals, loaded, user, syncRetry, syncConflict]);
+  const [assistantPayrollNotice,setAssistantPayrollNotice]=useState("");
+  useEffect(()=>{
+    if(!loaded || !user || !settings.assistantPayrollEnabled || !validViewerUid(settings.assistantViewerUid)) return;
+    const owner=user.uid;
+    const inbox=query(collection(db,"drivers",owner,"assistantPayrollInbox"),where("status","==","pending"));
+    return onSnapshot(inbox, {includeMetadataChanges:true}, snapshot=>{
+      if(snapshot.metadata.fromCache || syncOwner.current!==owner)return;
+      for(const queued of snapshot.docs) {
+        void runTransaction(db,async transaction=>{
+          const source=await transaction.get(doc(db,"drivers",owner,"data","app"));
+          const pending=await transaction.get(queued.ref);
+          if(!source.exists()||!pending.exists())return false;
+          const remote=normalizeData(source.data());const entry=pending.data();
+          if(entry.status!=="pending"||!remote.settings.assistantPayrollEnabled||entry.viewerUid!==remote.settings.assistantViewerUid)return false;
+          if(remote.payStatements.some(b=>b.id===queued.id)) {transaction.update(queued.ref,{status:"duplicate",rawText:"",processedAt:serverTimestamp()});return false;}
+          let statement:PayStatement;
+          try {
+            if(typeof entry.rawText!=="string"||entry.rawText.length>120000)throw new Error("format");
+            statement=parsePayrollText(entry.rawText,`${queued.id}.pdf`);
+            if(statement.id!==queued.id)throw new Error("BILL");
+          } catch {transaction.update(queued.ref,{status:"invalid",processedAt:serverTimestamp()});return false;}
+          const result={...remote,payStatements:[{...statement,assistantImported:true},...remote.payStatements]};
+          const revision=serverTimestamp();
+          transaction.set(source.ref,{...result,updatedAt:revision},{merge:true});
+          publishAssistantReport(transaction,owner,result,remote);
+          transaction.update(queued.ref,{status:"imported",rawText:"",processedAt:serverTimestamp()});
+          return true;
+        }).then(imported=>{if(imported&&syncOwner.current===owner)setAssistantPayrollNotice("Une fiche de paie de l’assistant a été importée. Consultez Vérifier Paie.");}).catch(()=>{if(syncOwner.current===owner)setAssistantPayrollNotice("Import assistant en attente : reconnectez-vous pour réessayer.");});
+      }
+    },()=>{if(syncOwner.current===owner)setAssistantPayrollNotice("Impossible de charger les fiches de l’assistant.");});
+  },[loaded,user,settings.assistantPayrollEnabled,settings.assistantViewerUid]);
   useEffect(() => {
     const retry = () => setSyncRetry(value => value + 1);
     window.addEventListener("online", retry);
@@ -1056,7 +988,7 @@ export default function Home() {
   }, [settings.adaptedEnabled, settings.airportEnabled, tab, taxi.category]);
   useEffect(() => {
     if (!loaded) return;
-    setCourses(current => reconcileVerification(current, payStatements, payrollCourseMatchesRow, payrollDifference, (course, row) => ({
+    setCourses(current => reconcileVerification(current, payStatements, payrollCourseMatchesRow, payrollDifference, (course, row, statement) => statement.assistantImported ? {} : ({
       ...(course.type === "taxi" && !isCouponPayRow(row) ? { ...resolvePhotoTip(course, row), teoId: row.key } : {}),
       ...(isCouponPayRow(row) ? { couponNumber: row.couponNumber || course.couponNumber || "", couponAccount: row.couponAccount || course.couponAccount || "" } : {}),
     })));
@@ -1863,71 +1795,7 @@ export default function Home() {
   }
   // Parse each PDF separately; never change verification or saved data on failure.
   async function parsePayStatement(file: File): Promise<PayStatement> {
-      const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-      await import("pdfjs-dist/legacy/build/pdf.worker.mjs");
-      const doc = await pdfjs.getDocument({
-        data: new Uint8Array(await file.arrayBuffer()),
-      }).promise;
-      let text = "";
-      for (let pageNo = 1; pageNo <= doc.numPages; pageNo++) {
-        const content = await (await doc.getPage(pageNo)).getTextContent();
-        text +=
-          (content.items as Array<{ str?: string }>)
-            .map((item) => item.str || "")
-            .join(" ") + "\n";
-      }
-      const rows: PayRow[] = [
-        ...extractCardPayrollRows(text),
-        ...extractAdaptedPayrollRows(text),
-      ];
-      for (const coupon of extractCouponPayrollRows(text))
-        rows.push({
-          key:
-            coupon.couponNumber ||
-            coupon.couponAccount ||
-            `Coupon-${coupon.date}`,
-          type: "taxi",
-          date: coupon.date,
-          amount: coupon.amount,
-          tip: coupon.tip,
-          paymentKind: "coupon",
-          couponNumber: coupon.couponNumber,
-          couponAccount: coupon.couponAccount,
-        });
-      if (!rows.length) throw new Error("Aucune course reconnue");
-      const valueAfter = (label: RegExp) => {
-        const found = text.match(label);
-        return found
-          ? Number(found[1].replace(/\s/g, "").replace(",", "."))
-          : 0;
-      };
-      const billId = text.match(/Facture fournisseur\s+(BILL\d+)/i)?.[1];
-      if (!billId) throw new Error("Numéro BILL introuvable");
-      const invoiceDate =
-        text.match(
-          /Date de la facture[\s\S]{0,180}?(\d{4}-\d{2}-\d{2})/i,
-        )?.[1] || "";
-      const transfers = extractPayrollTransfers(text);
-      const paymentSummary = summarizePayrollTransfers(transfers);
-      const dates = getPayrollCourseDates(rows);
-      const statement: PayStatement = {
-        id: billId,
-        fileName: file.name,
-        importedAt: new Date().toISOString(),
-        invoiceDate,
-        periodStart: dates[0] || "",
-        periodEnd: dates[dates.length - 1] || "",
-        subtotal: valueAfter(/Sous-total\s+([\d\s]+,\d{2})\s*\$/i),
-        total: valueAfter(/(?:^|\s)Total\s+([\d\s]+,\d{2})\s*\$/im),
-        paidDate: paymentSummary.paidDate,
-        paidAmount: paymentSummary.paidAmount,
-        payments: transfers,
-        amountDue: valueAfter(/Montant dû\s+([\d\s]+,\d{2})\s*\$/i),
-        rows,
-        rawText: text,
-      };
-
-    return statement;
+    return parsePayrollText(await readPayrollPdf(file), file.name);
   }
 
   // One batch is committed together. Successful PDFs survive other unreadable
@@ -3247,6 +3115,7 @@ export default function Home() {
                 </div>}
               </details>
               <section className="pay-import-section">
+                {assistantPayrollNotice && <p role="status">{assistantPayrollNotice}</p>}
                 <SharedPayroll key={user.uid} email={user.email || "Compte chauffeur"} disabled={!loaded || payLoading} onImport={importPayPdf} onImportBatch={importPayPdfFiles} />
                 <div className="pay-section-title">
                   <span>1</span>
@@ -3879,8 +3748,8 @@ export default function Home() {
                   </button>
                 </div>
               </div></details>
-              <details className="settings-section settings-disclosure"><summary><span><b>Assistant financier 2027</b><small>Accès privé et révocable aux totaux uniquement.</small></span><span className="settings-chevron" aria-hidden="true">⌄</span></summary><div className="settings-panel-body">
-                <p>Le rapport partage les totaux hebdomadaires (mardi–lundi), les jours travaillés et les frais enregistrés. Aucun nom, identifiant de course, pièce de paie ni autre renseignement personnel n’est partagé.</p>
+              <details className="settings-section settings-disclosure"><summary><span><b>Assistant financier 2027</b><small>Accès privé et révocable aux rapports autorisés.</small></span><span className="settings-chevron" aria-hidden="true">⌄</span></summary><div className="settings-panel-body">
+                <p>Le rapport partage les totaux hebdomadaires (mardi–lundi), les jours travaillés et les frais enregistrés. Le rapport financier ne partage aucun identifiant de course. La permission de paie est distincte, ci-dessous.</p>
                 {validViewerUid(settings.assistantViewerUid) ? <>
                   <p><b>{syncState === "saved" ? "Partage configuré" : "Partage en attente d’enregistrement"}</b> · {settings.assistantViewerUid.slice(0, 6)}…</p>
                   <button type="button" onClick={async () => {
@@ -3896,6 +3765,7 @@ export default function Home() {
                   <label>Code du lecteur dédié<input aria-label="Code du lecteur dédié" value={assistantUidInput} onChange={event => setAssistantUidInput(event.target.value)} autoComplete="off" spellCheck={false} /></label>
                   <button type="button" disabled={!validViewerUid(assistantUidInput.trim()) || syncState === "saving" || syncConflict} onClick={() => changeAssistantAccess(assistantUidInput.trim())}>Autoriser la lecture seule</button>
                 </>}
+                {validViewerUid(settings.assistantViewerUid) && <><hr/><p><b>Vérification automatique des paies</b> · {settings.assistantPayrollEnabled ? "Autorisée" : "Désactivée"}</p><p>Partage les champs de comparaison des courses payables Téo des 90 derniers jours. Le lecteur peut déposer des fiches BILL, importées à la prochaine ouverture en ligne. Il ne peut pas écrire dans les courses ni modifier les fiches existantes.</p><button type="button" disabled={syncState!=="saved" || syncConflict} onClick={()=>{const enabled=!settings.assistantPayrollEnabled;if(!window.confirm(enabled?"Autoriser ce lecteur à comparer vos courses Téo et déposer des fiches de paie à importer ?":"Retirer l’accès à la vérification des paies ?"))return;setSettings(current=>({...current,assistantPayrollEnabled:enabled}));}}>{settings.assistantPayrollEnabled?"Désactiver la vérification des paies":"Autoriser la vérification des paies"}</button>{assistantPayrollNotice && <p role="status">{assistantPayrollNotice}</p>}</>}
                 {assistantMessage && <p role="status" style={{overflowWrap:"anywhere"}}>{assistantMessage}</p>}
               </div></details>
               <details className="settings-section settings-disclosure"><summary><span><b>Services utilisés</b><small>Affichez uniquement les services que vous conduisez.</small></span><span className="settings-chevron" aria-hidden="true">⌄</span></summary><div className="settings-panel-body">

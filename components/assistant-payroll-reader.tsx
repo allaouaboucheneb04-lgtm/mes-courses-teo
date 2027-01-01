@@ -1,0 +1,57 @@
+"use client";
+import {useEffect,useState,useRef} from "react";
+import {doc,getDocFromServer,runTransaction,serverTimestamp,type Firestore} from "firebase/firestore";
+import {parsePayrollText,readPayrollPdf,auditPayrollTotal,type PayStatement} from "@/lib/payroll-document";
+import {comparePayrollReport,type PayrollReport} from "@/lib/assistant-payroll";
+const money=(n:number)=>new Intl.NumberFormat('fr-CA',{style:'currency',currency:'CAD'}).format(n);
+const billPattern=/^BILL\d{1,20}$/;
+export default function AssistantPayrollReader({db,driver,viewer}:{db:Firestore;driver:string;viewer:string}) {
+ const [bill,setBill]=useState('');const [file,setFile]=useState<File|null>(null);const [busy,setBusy]=useState(false);const [message,setMessage]=useState('');
+ const [analysis,setAnalysis]=useState<{statement:PayStatement;report:PayrollReport}|null>(null);const generation=useRef(0);
+ const clear=()=>{generation.current++;setAnalysis(null);setFile(null);setBill('');setMessage('');};
+ useEffect(()=>{const onVisibility=()=>{if(document.visibilityState!=='visible')clear();};document.addEventListener('visibilitychange',onVisibility);return ()=>{generation.current++;document.removeEventListener('visibilitychange',onVisibility);};},[]);
+ const reportRef=()=>doc(db,'drivers',driver,'assistantPayroll','report');
+ async function analyze() {
+  if(!file||!billPattern.test(bill)||busy)return;
+  const g=++generation.current;setBusy(true);setAnalysis(null);setMessage('');
+  try {
+   if(file.size>20*1024*1024)throw new Error('PDF trop volumineux.');
+   const snapshot=await getDocFromServer(reportRef());const data=snapshot.data();
+   if(!data||data.viewerUid!==viewer||data.version!==1)throw new Error('Accès à la vérification non activé ou rapport obsolète.');
+   const text=await readPayrollPdf(file);if(text.length>120000)throw new Error('Fiche trop longue.');
+   const statement=parsePayrollText(text,`${bill}.pdf`);
+   if(statement.id!==bill)throw new Error('Le numéro BILL du PDF ne correspond pas au courriel.');
+   if(!comparePayrollReport(data as PayrollReport,statement))throw new Error('Les dates de cette fiche ne sont pas couvertes par le rapport.');
+   if(g===generation.current)setAnalysis({statement,report:data as PayrollReport});
+  }catch(err){if(g===generation.current)setMessage(err instanceof Error?err.message:'Lecture impossible.');}finally{setBusy(false);}
+ }
+ async function submit(){
+  if(!analysis||busy)return;const g=generation.current;setBusy(true);setMessage('');
+  try {
+   const statement=analysis.statement;
+   const result=await runTransaction(db,async tx=>{
+    const latest=await tx.get(reportRef());const data=latest.data();
+    if(!data||data.viewerUid!==viewer||data.version!==1||!comparePayrollReport(data as PayrollReport,statement))throw new Error('Rapport non disponible ou dates hors périmètre.');
+    const ref=doc(db,'drivers',driver,'assistantPayrollInbox',statement.id);const exists=await tx.get(ref);
+    if(exists.exists())return {status:exists.data().status,report:data as PayrollReport};
+    if((data.bills as string[]).includes(statement.id))return {status:'duplicate',report:data as PayrollReport};
+    if(g!==generation.current)throw new Error('Analyse interrompue.');
+    tx.set(ref,{viewerUid:viewer,status:'pending',rawText:statement.rawText,createdAt:serverTimestamp()});
+    return {status:'pending',report:data as PayrollReport};
+   });
+   if(g===generation.current){setAnalysis({statement,report:result.report});setMessage(result.status==='pending'?'Fiche déposée en ligne. Import définitif à la prochaine synchronisation du compte chauffeur.':result.status==='imported'?'Fiche déjà importée.':result.status==='duplicate'?'Fiche déjà présente : aucun doublon créé.':'Fiche déjà déposée; traitement à vérifier.');}
+  }catch(err){if(g===generation.current)setMessage(err instanceof Error?err.message:'Dépôt impossible.');}finally{setBusy(false);}
+ }
+ const result=analysis&&comparePayrollReport(analysis.report,analysis.statement);
+ const audit=analysis&&auditPayrollTotal(analysis.statement.rawText);
+ return <section style={{marginTop:30,border:'1px solid #b9d7d5',borderRadius:12,padding:16}}><h2>Vérification des paies Téo</h2><p>Permission distincte du rapport financier. Comparaison et dépôt de fiches, aucune écriture directe dans les courses.</p>
+ <label>Référence BILL du courriel<input value={bill} disabled={busy} onChange={e=>{setBill(e.target.value.trim().toUpperCase());setAnalysis(null);setMessage('');}} placeholder="BILL…" /></label>
+ <label>Fiche PDF Téo<input type="file" accept="application/pdf,.pdf" disabled={busy} onChange={e=>{setFile(e.target.files?.[0]||null);setAnalysis(null);setMessage('');}} /></label>
+ <button type="button" onClick={analyze} disabled={busy||!file||!billPattern.test(bill)}>Analyser et vérifier la fiche</button>
+ {message&&<p role="status">{message}</p>}
+ {analysis&&result&&audit&&<div><h3>{analysis.statement.id}</h3><p>Période {analysis.statement.periodStart} au {analysis.statement.periodEnd}. Total imprimé : {audit.declared===null?'non lisible':money(audit.declared/100)}. Paiements indiqués : {money(analysis.statement.paidAmount)} (non confirmés en banque).</p>
+ <p>Contrôle arithmétique : {audit.status==='ok'?'conforme':audit.status==='difference'?'écart détecté':'incomplet'}. Lignes conformes {result.rows.filter(x=>x.status==='ok').length}/{result.rows.length}; écarts {result.rows.filter(x=>x.status==='different').length}; absentes de l’app {result.rows.filter(x=>x.status==='missing-app').length}; non retrouvées sur cette fiche {result.missingPay.length} (peuvent être payées ultérieurement).</p>
+ <ul>{result.rows.filter(x=>x.status!=='ok').map((x,i)=><li key={i}>{x.row.date} · {x.row.key} · fiche {money(x.row.amount+x.row.tip)} · {x.course?'app '+money(x.course.amount+x.course.tip):'absente de l’app'}</li>)}{result.missingPay.map((c,i)=><li key={'m'+i}>{c.date} · {c.hob||c.teoId||c.couponNumber||'course carte'} · {money(c.amount+c.tip)} non retrouvée sur cette fiche</li>)}</ul>
+ <p>Le téléchargement d’un avis ne confirme pas un dépôt bancaire. Les écarts ne modifient pas les montants de tes courses.</p><button type="button" disabled={busy} onClick={submit}>Déposer la fiche pour import</button></div>}
+ </section>;
+}

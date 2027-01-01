@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from 'vite';
+const server=await createServer({configFile:false,server:{middlewareMode:true,hmr:false}});
+const {buildPayrollReport,comparePayrollReport}=await server.ssrLoadModule('/lib/assistant-payroll.ts');
+const {parsePayrollText,auditPayrollTotal}=await server.ssrLoadModule('/lib/payroll-document.ts');
+const {reconcileVerification}=await server.ssrLoadModule('/lib/verification.ts');
+const {payrollCourseMatchesRow,payrollDifference}=await server.ssrLoadModule('/lib/assistant-payroll.ts');
+const text='Facture fournisseur BILL123456 Date de la facture 2027-01-07 [CRD] Course (10001A to test) Date: 06/01/2027 1 100,00 100,00 $ Sous-total 100,00 $ TPS 5% 5,00 $ Total 105,00 $ Payé le 2027-01-07 105,00 $ Montant dû 0,00 $';
+const statement=parsePayrollText(text,'BILL123456.pdf');
+const base={id:'secret',type:'taxi',date:'2027-01-06',amount:100,tip:0,payment:'Téo / carte',teoId:'10001A',secret:'do-not-share'};
+test('same parser, scoped rows and exact match',()=>{const report=buildPayrollReport([base,{...base,date:'2026-01-01'},{...base,payment:'Espèces'}],[],'2027-01-07');assert.equal(report.courses.length,1);assert.ok(!JSON.stringify(report).includes('secret'));assert.equal(statement.id,'BILL123456');assert.equal(comparePayrollReport(report,statement).rows[0].status,'ok');assert.equal(auditPayrollTotal(text).declared,10500);});
+test('one-cent, missing, different bill and stale range are not confirmed',()=>{const report=buildPayrollReport([{...base,amount:99.99},{...base,teoId:'10002A',amount:15}],[],'2027-01-07');const result=comparePayrollReport(report,statement);assert.equal(result.rows[0].status,'different');assert.equal(result.missingPay.length,1);assert.equal(comparePayrollReport(buildPayrollReport([{...base,verifiedBillId:'BILL999'}],[],'2027-01-07'),statement).rows[0].status,'missing-app');assert.equal(comparePayrollReport(buildPayrollReport([base],[],'2027-06-07'),statement),null);});
+test('oversized report fails closed and assistant reconciles only verification metadata',()=>{const report=buildPayrollReport(Array(1801).fill(base),[],'2027-01-07');assert.equal(report.complete,false);assert.equal(comparePayrollReport(report,statement),null);const c={...base,tipPending:true};const result=reconcileVerification([c],[{...statement,assistantImported:true}],payrollCourseMatchesRow,payrollDifference,(c,r,s)=>s.assistantImported?{}:{amount:999});assert.equal(result[0].amount,100);assert.equal(result[0].tipPending,true);assert.equal(result[0].verified,true);});
+test.after(async()=>{await server.close();});

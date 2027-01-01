@@ -2,7 +2,7 @@ import { isExactPayrollMatch } from "./payroll-matching";
 
 export type VerifiableCourse = { id: string; verified?: boolean; verifiedBillId?: string; verifiedAt?: string; teoId?: string; tipPending?: boolean };
 export function reconcileVerification<C extends VerifiableCourse, R, S extends {id:string;importedAt:string;rows:R[]}>(
-  courses:C[], statements:S[], matches:(course:C,row:R)=>boolean, difference:(course:C,row:R)=>number, resolve:(course:C,row:R)=>Partial<C>,
+  courses:C[], statements:S[], matches:(course:C,row:R)=>boolean, difference:(course:C,row:R)=>number, resolve:(course:C,row:R,statement:S)=>Partial<C>,
 ):C[] {
   const used = new Set<string>();
   const result = new Map<string,C>();
@@ -15,7 +15,7 @@ export function reconcileVerification<C extends VerifiableCourse, R, S extends {
       const index = statement.rows.findIndex((row,index)=>!used.has(`${statement.id}:${index}`)&&matches(course,row)&&isExactPayrollMatch(difference(course,row)));
       if(index<0) continue;
       used.add(`${statement.id}:${index}`); found=true;
-      next={...course,...resolve(course,statement.rows[index]),verified:true,verifiedBillId:statement.id,verifiedAt:course.verifiedBillId===statement.id&&course.verifiedAt?course.verifiedAt:statement.importedAt};
+      next={...course,...resolve(course,statement.rows[index],statement),verified:true,verifiedBillId:statement.id,verifiedAt:course.verifiedBillId===statement.id&&course.verifiedAt?course.verifiedAt:statement.importedAt};
       break;
     }
     if(!found && (course.verified || course.verifiedBillId || course.verifiedAt)) {
