@@ -12,7 +12,7 @@ test('weekly totals, Monday levy carry-forward and pre-financing net',()=>{
   const r=buildAssistantFinanceReport(rides,expenses,settings,'2027-01-12',fee);
   const [partial,w,next]=r.weeks;
   assert.equal(partial.start,'2026-12-29');assert.equal(partial.gross,105);assert.equal(partial.companyFee,0); assert.equal(partial.airportLevies,0);
-  assert.equal(w.start,'2027-01-05'); assert.equal(w.end,'2027-01-11');assert.equal(w.gross,210);assert.equal(w.daysWorked,2);assert.equal(w.courseCount,2);assert.equal(w.airportLevies,12.88);assert.equal(w.operatingNet,-42.88);assert.equal(w.netAfterAllRecordedExpenses,-182.88);
+  assert.equal(w.start,'2027-01-05'); assert.equal(w.end,'2027-01-11');assert.equal(w.gross,210);assert.equal(w.daysWorked,2);assert.equal(w.courseCount,2);assert.equal(w.airportLevies,12.88);assert.equal(w.chargingExpenses,20);assert.equal(w.otherExpenses,20);assert.equal(w.operatingNet,-42.88);assert.equal(w.netAfterAllRecordedExpenses,-182.88);
   assert.equal(next.airportLevies,6.44);assert.equal(next.gross,50);assert.equal(next.perceptions,5);
   assert.ok(!JSON.stringify(r).includes('never-share'));assert.equal(r.through,'2027-01-12');
 });

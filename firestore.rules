@@ -46,5 +46,29 @@ service cloud.firestore {
         && request.resource.data.rawText.size() <= 120000
         && request.resource.data.createdAt == request.time;
     }
+    // A separate opt-in limits the reader to exact receipt IDs and immutable
+    // structured session submissions. No general expenses or course access.
+    function chargingGrant(driverId) {
+      let state = get(/databases/$(database)/documents/drivers/$(driverId)/data/app).data;
+      return request.auth != null && request.auth.uid != driverId
+        && state.settings.assistantChargingEnabled == true
+        && state.settings.assistantViewerUid == request.auth.uid;
+    }
+    match /drivers/{driverId}/assistantChargingInbox/{receiptId} {
+      function validId() {
+        return receiptId.matches('CE-01-[0-9]{7}-[0-9]{1,12}');
+      }
+      allow get: if chargingGrant(driverId) && validId();
+      allow create: if chargingGrant(driverId) && validId()
+        && request.resource.data.keys().hasOnly(['viewerUid','status','date','endDate','amountCents','energyHundredths','createdAt'])
+        && request.resource.data.keys().hasAll(['viewerUid','status','date','endDate','amountCents','energyHundredths','createdAt'])
+        && request.resource.data.viewerUid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.date is string && request.resource.data.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && request.resource.data.endDate is string && request.resource.data.endDate.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && request.resource.data.amountCents is int && request.resource.data.amountCents > 0 && request.resource.data.amountCents <= 100000
+        && request.resource.data.energyHundredths is int && request.resource.data.energyHundredths >= 0 && request.resource.data.energyHundredths <= 100000
+        && request.resource.data.createdAt == request.time;
+    }
   }
 }

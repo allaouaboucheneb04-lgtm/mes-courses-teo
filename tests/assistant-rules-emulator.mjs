@@ -56,6 +56,25 @@ try {
   await assertFails(getDoc(doc(v,pr(driver))));
   await assertFails(getDoc(doc(v,inbox(driver))));
   await assertFails(setDoc(doc(v,inbox(driver,'BILL456')),submission));
+  // The charging opt-in is separate: payroll permission alone cannot grant charging writes.
+  const charge=(u,id='CE-01-2027002-1234')=>`drivers/${u}/assistantChargingInbox/${id}`;
+  const receipt={viewerUid:viewer,status:'pending',date:'2027-01-02',endDate:'2027-01-03',amountCents:1499,energyHundredths:8663,createdAt:serverTimestamp()};
+  await assertFails(setDoc(doc(v,charge(driver)),receipt));
+  await assertSucceeds(setDoc(doc(a,state(driver)),{settings:{assistantViewerUid:viewer,assistantChargingEnabled:true},updatedAt:serverTimestamp()}));
+  await assertSucceeds(getDoc(doc(v,charge(driver))));
+  await assertSucceeds(setDoc(doc(v,charge(driver)),receipt));
+  await assertFails(setDoc(doc(v,charge(driver,'CE-02-2027002-1234')),receipt));
+  await assertFails(setDoc(doc(v,charge(driver,'CE-01-2027002-5678')),{...receipt,amountCents:0}));
+  await assertFails(setDoc(doc(v,charge(driver,'CE-01-2027002-5678')),{...receipt,courseId:'unrelated'}));
+  await assertFails(setDoc(doc(v,charge(other)),receipt));
+  await assertFails(updateDoc(doc(v,charge(driver)),{status:'imported'}));
+  await assertFails(deleteDoc(doc(v,charge(driver))));
+  await assertFails(getDocs(collection(v,`drivers/${driver}/assistantChargingInbox`)));
+  await assertFails(setDoc(doc(v,state(driver)),{expenses:[]}));
+  await assertSucceeds(updateDoc(doc(a,charge(driver)),{status:'imported'}));
+  await assertSucceeds(setDoc(doc(a,state(driver)),{settings:{assistantViewerUid:viewer,assistantChargingEnabled:false},updatedAt:serverTimestamp()}));
+  await assertFails(getDoc(doc(v,charge(driver))));
+  await assertFails(setDoc(doc(v,charge(driver,'CE-01-2027002-5678')),receipt));
   await publish(driver,viewer,a);
   // Source-only updates and revocation both fail closed, including old PWA versions.
   await assertSucceeds(setDoc(doc(a,state(driver)),{settings:{assistantViewerUid:viewer},updatedAt:Timestamp.fromMillis(1),courses:[{id:'changed'}]}));

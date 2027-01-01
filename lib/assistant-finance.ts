@@ -10,7 +10,7 @@ export type SummarySettings = { airportFee: number; companyFee: number };
 export type WeeklyFinance = {
   start: string; end: string; courseCount: number; daysWorked: number; expenseCount: number;
   gross: number; serviceFees: number; perceptions: number; airportLevies: number; companyFee: number;
-  otherExpenses: number; vehicleFinancing: number; vehicleInsurance: number;
+  otherExpenses: number; chargingExpenses?: number; vehicleFinancing: number; vehicleInsurance: number;
   operatingNet: number; netAfterAllRecordedExpenses: number;
 };
 export type AssistantFinanceReport = { version: number; through: string; weeks: WeeklyFinance[] };
@@ -37,7 +37,7 @@ export function buildAssistantFinanceReport<C extends SummaryRide, S extends Sum
     for (let start=tuesday(first); start<=lastDay; start=addDays(start,7)) weekly.set(start, {
       days: new Set(), row: { start, end: addDays(start,6), courseCount:0, daysWorked:0, expenseCount:0,
         gross:0, serviceFees:0, perceptions:0, airportLevies:0, companyFee:start >= first ? cents(settings.companyFee) : 0,
-        otherExpenses:0, vehicleFinancing:0, vehicleInsurance:0, operatingNet:0, netAfterAllRecordedExpenses:0 },
+        otherExpenses:0, chargingExpenses:0, vehicleFinancing:0, vehicleInsurance:0, operatingNet:0, netAfterAllRecordedExpenses:0 },
     });
   }
   const get = (date: string) => parseDate(date) && date >= first && date <= lastDay ? weekly.get(tuesday(date)) : undefined;
@@ -62,7 +62,10 @@ export function buildAssistantFinanceReport<C extends SummaryRide, S extends Sum
     entry.row.expenseCount++;
     if (e.category === 'Assurance') entry.row.vehicleInsurance += cents(e.amount);
     else if (e.category === 'Location ou financement') entry.row.vehicleFinancing += cents(e.amount);
-    else entry.row.otherExpenses += cents(e.amount);
+    else {
+      entry.row.otherExpenses += cents(e.amount);
+      if(e.category === 'Recharge électrique') entry.row.chargingExpenses = (entry.row.chargingExpenses || 0) + cents(e.amount);
+    }
   }
   const weeks = [...weekly.values()].map(({row,days}) => {
     row.daysWorked = days.size;
@@ -70,6 +73,7 @@ export function buildAssistantFinanceReport<C extends SummaryRide, S extends Sum
     row.netAfterAllRecordedExpenses = row.operatingNet-row.vehicleFinancing-row.vehicleInsurance;
     const monetary = ['gross','serviceFees','perceptions','airportLevies','companyFee','otherExpenses','vehicleFinancing','vehicleInsurance','operatingNet','netAfterAllRecordedExpenses'] as const;
     for (const field of monetary) row[field] /= 100;
+    row.chargingExpenses = (row.chargingExpenses || 0) / 100;
     return row;
   });
   return { version: ASSISTANT_REPORT_VERSION, through: lastDay || through, weeks };

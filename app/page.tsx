@@ -22,6 +22,7 @@ import { matchesHistoryPayment, type HistoryPaymentFilter } from "@/lib/history-
 import { availableCustomPaymentMethods, customPaymentFeeAmount, customPaymentNameError, customPaymentRateError, formatPaymentMethodName, getCustomPaymentRate, isStandardPaymentMethod, normalizeCustomPaymentFees, normalizeCustomPaymentMethods, samePaymentMethod, setCustomPaymentRate } from "@/lib/custom-payments";
 import { matchesCourseActivity, type CourseActivity } from "@/lib/course-activity";
 import { getPayrollCourseDates } from "@/lib/payroll-dates";
+import { chargingReceipt, existingChargingExpense, makeChargingExpense } from "@/lib/assistant-charging";
 import { expenseTotal, weeklyCompanyFeeTotal } from "@/lib/expenses";
 import { airportLevyTotal, airportLevyDayBreakdown, airportLevyAccountingDate } from "@/lib/airport-levy";
 import { isCardPayment, isImportableTeoPayment } from "@/lib/teo-payment";
@@ -92,7 +93,7 @@ type TaxiExpense = {
     | "Repas"
     | "Autre";
   amount: number;
-  payment: "Carte" | "Espèces" | "Compte bancaire";
+  payment: "Carte" | "Espèces" | "Compte bancaire" | "Solde Circuit électrique";
   note?: string;
 };
 type AppSettings = {
@@ -113,6 +114,7 @@ type AppSettings = {
   customPaymentFees: Record<string, number>;
   assistantViewerUid?: string | null;
   assistantPayrollEnabled?: boolean;
+  assistantChargingEnabled?: boolean;
 };
 type PhotoCourse = {
   id: string;
@@ -143,6 +145,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   customPaymentFees: {},
   assistantViewerUid: null,
   assistantPayrollEnabled: false,
+  assistantChargingEnabled: false,
 };
 const GOAL_DAYS = [
   "Lundi",
@@ -714,7 +717,7 @@ export default function Home() {
       setAssistantMessage("Code incorrect : utilisez le code du lecteur dédié, pas celui de votre compte."); return;
     }
     if (!window.confirm(viewer === null ? "Retirer immédiatement l’accès au rapport financier au prochain enregistrement en ligne ?" : "Autoriser ce lecteur à consulter uniquement vos totaux financiers 2027 ? Aucun détail de course ni autre compte ne sera partagé.")) return;
-    setSettings(current => ({ ...current, assistantViewerUid: viewer, assistantPayrollEnabled: false }));
+    setSettings(current => ({ ...current, assistantViewerUid: viewer, assistantPayrollEnabled: false, assistantChargingEnabled: false }));
     setAssistantUidInput("");
     setAssistantMessage("Vérifiez que les réglages sont indiqués comme enregistrés avant de quitter cette page.");
   };
@@ -855,6 +858,7 @@ export default function Home() {
           // Never inherit a sharing grant from local legacy data on a different account.
           migrated.settings.assistantViewerUid = null;
           migrated.settings.assistantPayrollEnabled = false;
+          migrated.settings.assistantChargingEnabled = false;
           transaction.set(stateRef, { ...migrated, ownerEmail: owner.email || "", updatedAt: serverTimestamp() });
           return migrated;
         });
@@ -985,6 +989,45 @@ export default function Home() {
     },()=>{if(syncOwner.current===owner)setAssistantPayrollNotice("Impossible de charger les fiches de l’assistant.");});
     return ()=>{stopped=true;unsubscribe();};
   },[loaded,user,settings.assistantPayrollEnabled,settings.assistantViewerUid]);
+  const [assistantChargingNotice,setAssistantChargingNotice]=useState("");
+  useEffect(()=>{
+    if(!loaded||!user||!settings.assistantChargingEnabled||!validViewerUid(settings.assistantViewerUid))return;
+    const owner=user.uid;
+    const inbox=query(collection(db,"drivers",owner,"assistantChargingInbox"),where("status","==","pending"));
+    let stopped=false;
+    let chain:Promise<void>=Promise.resolve();
+    const inFlight=new Set<string>();
+    const unsubscribe=onSnapshot(inbox,{includeMetadataChanges:true},snapshot=>{
+      if(stopped||snapshot.metadata.fromCache||syncOwner.current!==owner)return;
+      for(const queued of snapshot.docs){
+        if(inFlight.has(queued.id))continue;
+        inFlight.add(queued.id);
+        chain=chain.then(async()=>{
+          if(stopped||syncOwner.current!==owner)return;
+          const status=await runTransaction(db,async transaction=>{
+            const source=await transaction.get(doc(db,"drivers",owner,"data","app"));
+            const pending=await transaction.get(queued.ref);
+            if(!source.exists()||!pending.exists())return "";
+            const remote=normalizeData(source.data()), entry=pending.data();
+            if(entry.status!=="pending"||!remote.settings.assistantChargingEnabled||entry.viewerUid!==remote.settings.assistantViewerUid)return "";
+            const receipt=chargingReceipt(queued.id,entry);
+            const finish=(status:string)=>{transaction.update(queued.ref,{status,processedAt:serverTimestamp()});return status;};
+            if(!receipt)return finish("invalid");
+            const existing=existingChargingExpense(remote.expenses,queued.id,receipt);
+            if(existing)return finish(existing);
+            const result={...remote,expenses:[makeChargingExpense(queued.id,receipt),...remote.expenses]};
+            transaction.set(source.ref,{...result,updatedAt:serverTimestamp()},{merge:true});
+            publishAssistantReport(transaction,owner,result,remote);
+            return finish("imported");
+          });
+          if(syncOwner.current!==owner)return;
+          if(status==="imported")setAssistantChargingNotice("Une recharge Circuit électrique a été importée dans Dépenses.");
+          if(status==="review")setAssistantChargingNotice("Une dépense manuelle similaire existe. Recharge non importée pour éviter un doublon. Vérifiez l’historique des dépenses.");
+        }).catch(()=>{if(syncOwner.current===owner)setAssistantChargingNotice("Import de recharge en attente : reconnectez-vous pour réessayer.");}).finally(()=>inFlight.delete(queued.id));
+      }
+    },()=>{if(syncOwner.current===owner)setAssistantChargingNotice("Impossible de charger les reçus de recharge.");});
+    return()=>{stopped=true;unsubscribe();};
+  },[loaded,user,settings.assistantChargingEnabled,settings.assistantViewerUid]);
   useEffect(() => {
     const retry = () => setSyncRetry(value => value + 1);
     window.addEventListener("online", retry);
@@ -3775,6 +3818,7 @@ export default function Home() {
                   <button type="button" disabled={!validViewerUid(assistantUidInput.trim()) || syncState === "saving" || syncConflict} onClick={() => changeAssistantAccess(assistantUidInput.trim())}>Autoriser la lecture seule</button>
                 </>}
                 {validViewerUid(settings.assistantViewerUid) && <><hr/><p><b>Vérification automatique des paies</b> · {settings.assistantPayrollEnabled ? "Autorisée" : "Désactivée"}</p><p>Partage les champs de comparaison des courses payables Téo des 90 derniers jours. Le lecteur peut déposer des fiches BILL, importées à la prochaine ouverture en ligne. Il ne peut pas écrire dans les courses ni modifier les fiches existantes.</p><button type="button" disabled={syncState!=="saved" || syncConflict} onClick={()=>{const enabled=!settings.assistantPayrollEnabled;if(!window.confirm(enabled?"Autoriser ce lecteur à comparer vos courses Téo et déposer des fiches de paie à importer ?":"Retirer l’accès à la vérification des paies ?"))return;setSettings(current=>({...current,assistantPayrollEnabled:enabled}));}}>{settings.assistantPayrollEnabled?"Désactiver la vérification des paies":"Autoriser la vérification des paies"}</button>{assistantPayrollNotice && <p role="status">{assistantPayrollNotice}</p>}</>}
+                {validViewerUid(settings.assistantViewerUid) && <><hr/><p><b>Import automatique des recharges</b> · {settings.assistantChargingEnabled ? "Autorisé" : "Désactivé"}</p><p>Le lecteur peut déposer uniquement les reçus de session Circuit électrique. Les dépenses sont ajoutées au prochain accès en ligne, sans écrire dans les courses. Les ajouts de solde et doublons ne sont pas importés.</p><button type="button" disabled={syncState!=="saved" || syncConflict} onClick={()=>{const enabled=!settings.assistantChargingEnabled;if(!window.confirm(enabled?"Autoriser ce lecteur à déposer les reçus de recharge à importer dans vos dépenses ?":"Retirer l’autorisation d’import des recharges ?"))return;setSettings(current=>({...current,assistantChargingEnabled:enabled}));}}>{settings.assistantChargingEnabled?"Désactiver l’import des recharges":"Autoriser l’import des recharges"}</button>{assistantChargingNotice && <p role="status">{assistantChargingNotice}</p>}</>}
                 {assistantMessage && <p role="status" style={{overflowWrap:"anywhere"}}>{assistantMessage}</p>}
               </div></details>
               <details className="settings-section settings-disclosure"><summary><span><b>Services utilisés</b><small>Affichez uniquement les services que vous conduisez.</small></span><span className="settings-chevron" aria-hidden="true">⌄</span></summary><div className="settings-panel-body">
@@ -4190,6 +4234,7 @@ export default function Home() {
                     <option value="Carte">💳 Carte</option>
                     <option value="Espèces">💵 Espèces</option>
                     <option value="Compte bancaire">🏦 Compte bancaire</option>
+                    <option value="Solde Circuit électrique">🔌 Solde Circuit électrique</option>
                   </select>
                 </label>
               </div>
@@ -4241,7 +4286,7 @@ export default function Home() {
                     onClick={() => setDateRangeTarget("expenses")} />
                 )}
                 <label>Catégorie<select value={expenseCategory} onChange={(event) => setExpenseCategory(event.target.value)}><option value="all">Toutes les catégories</option>{EXPENSE_CATEGORIES.map((category) => <option key={category}>{category}</option>)}</select></label>
-                <label>Paiement<select value={expensePayment} onChange={(event) => setExpensePayment(event.target.value)}><option value="all">Tous les paiements</option><option>Carte</option><option>Espèces</option><option>Compte bancaire</option></select></label>
+                <label>Paiement<select value={expensePayment} onChange={(event) => setExpensePayment(event.target.value)}><option value="all">Tous les paiements</option><option>Carte</option><option>Espèces</option><option>Compte bancaire</option><option>Solde Circuit électrique</option></select></label>
               </div>
               {expensePeriod === "custom" && expenseStart > expenseEnd && <p role="alert">La date de fin doit être après la date de début.</p>}
               <div className="expense-breakdown" aria-label="Répartition des dépenses">
