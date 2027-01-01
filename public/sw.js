@@ -1,4 +1,4 @@
-const CACHE = "mes-courses-teo-v18-payroll-matching";
+const CACHE = "mes-courses-teo-v19-assistant-finance";
 const SHARE_CACHE = "mes-courses-teo-shared-pdf-v1";
 const BASE = new URL(self.registration.scope).pathname.replace(/\/$/, "");
 const HOME = `${BASE}/`;
@@ -52,6 +52,12 @@ self.addEventListener("fetch", (event) => {
   // Pending documents are accessed by the app through CacheStorage only.
   if (url.pathname.startsWith(`${BASE}/shared-pdf/`)) {
     event.respondWith(new Response("Not found", {status: 404}));
+    return;
+  }
+
+  // A dedicated report must never replace the cached main PWA or be displayed offline.
+  if (url.pathname === `${BASE}/assistant` || url.pathname === `${BASE}/assistant/` || url.pathname === `${BASE}/assistant.html`) {
+    event.respondWith(fetch(request, {cache: "no-store"}).catch(() => new Response("Rapport financier : connexion requise.", {status: 503})));
     return;
   }
 

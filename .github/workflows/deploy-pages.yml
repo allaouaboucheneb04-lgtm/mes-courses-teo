@@ -32,7 +32,7 @@ jobs:
       - name: Vérifier la résolution des conflits de synchronisation
         run: node --test tests/sync-conflict-resolution.test.mjs
       - name: Vérifier les redevances aéroport et le report du lundi
-        run: node --test --test-concurrency=1 tests/airport-levy.test.mjs tests/airport-invoice-ui.test.mjs tests/financial-audit.test.mjs tests/home-period.test.mjs tests/home-dashboard.test.mjs
+        run: node --test --test-concurrency=1 tests/airport-levy.test.mjs tests/airport-invoice-ui.test.mjs tests/financial-audit.test.mjs tests/home-period.test.mjs tests/home-dashboard.test.mjs tests/assistant-finance.test.mjs
       - name: Vérifier les rapports de vérification sommaire
         run: node --test tests/inspection-report-details.test.mjs
       - name: Vérifier les filtres combinés et l’import PDF multiple

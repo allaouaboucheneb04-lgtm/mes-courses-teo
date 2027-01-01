@@ -5,5 +5,17 @@ service cloud.firestore {
       allow read, create, update, delete: if request.auth != null
         && request.auth.uid == driverId;
     }
+    // A designated, independently authenticated viewer can GET this one
+    // sanitized report. No listing, raw data reads, or writes are granted.
+    match /drivers/{driverId}/assistantFinance/report {
+      function currentDriverState() {
+        return get(/databases/$(database)/documents/drivers/$(driverId)/data/app);
+      }
+      allow get: if request.auth != null
+        && request.auth.uid != driverId
+        && request.auth.uid == resource.data.viewerUid
+        && currentDriverState().data.settings.assistantViewerUid == request.auth.uid
+        && currentDriverState().data.updatedAt == resource.data.sourceUpdatedAt;
+    }
   }
 }

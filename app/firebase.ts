@@ -2,7 +2,7 @@ import { getApps, initializeApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { initializeFirestore } from "firebase/firestore";
 
-const firebaseConfig = {
+export const firebaseConfig = {
   apiKey: "AIzaSyBn-OVxiAD5_8ohPKN4CuwqK1tZUIGktwg",
   authDomain: "taxi-budget-7b812.firebaseapp.com",
   projectId: "taxi-budget-7b812",

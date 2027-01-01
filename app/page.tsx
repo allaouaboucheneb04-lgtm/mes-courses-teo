@@ -14,7 +14,8 @@ import {
   updateProfile,
   type User,
 } from "firebase/auth";
-import { doc, onSnapshot, runTransaction, serverTimestamp } from "firebase/firestore";
+import { doc, onSnapshot, runTransaction, serverTimestamp, type Transaction } from "firebase/firestore";
+import { buildAssistantFinanceReport, validViewerUid } from "@/lib/assistant-finance";
 import { auth, db } from "./firebase";
 import { matchesHistoryType, matchesHistorySearch, type HistoryTypeFilter } from "@/lib/history-search";
 import { matchesHistoryPayment, type HistoryPaymentFilter } from "@/lib/history-payment";
@@ -139,6 +140,7 @@ type AppSettings = {
   companyFee: number;
   customPaymentMethods: string[];
   customPaymentFees: Record<string, number>;
+  assistantViewerUid?: string | null;
 };
 type PhotoCourse = {
   id: string;
@@ -167,6 +169,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   companyFee: 0,
   customPaymentMethods: [],
   customPaymentFees: {},
+  assistantViewerUid: null,
 };
 const GOAL_DAYS = [
   "Lundi",
@@ -770,6 +773,8 @@ export default function Home() {
   const [syncConflict, setSyncConflict] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncRetry, setSyncRetry] = useState(0);
+  const [assistantUidInput, setAssistantUidInput] = useState("");
+  const [assistantMessage, setAssistantMessage] = useState("");
   type DriverData = { courses: Course[]; expenses: TaxiExpense[]; settings: AppSettings; payStatements: PayStatement[]; inspections: VehicleInspection[]; renewals: TaxiRenewal[] };
   const baseline = useRef<DriverData | null>(null);
   const liveData = useRef<DriverData>({ courses, expenses, settings, payStatements, inspections, renewals });
@@ -788,6 +793,52 @@ export default function Home() {
   const applyData = (data: DriverData) => {
     liveData.current = data;
     setCourses(data.courses); setExpenses(data.expenses); setSettings(data.settings); setPayStatements(data.payStatements); setInspections(data.inspections); setRenewals(data.renewals);
+  };
+
+  const publishAssistantReport = (transaction: Transaction, ownerUid: string, data: DriverData, previous: DriverData | null) => {
+    const viewer = data.settings.assistantViewerUid;
+    const reportRef = doc(db, "drivers", ownerUid, "assistantFinance", "report");
+    if (validViewerUid(viewer) && viewer !== ownerUid) {
+      // A malformed legacy record must not prevent the driver's own data from saving.
+      // If report computation fails, its old revision no longer matches and viewer reads fail closed.
+      try {
+        const report = buildAssistantFinanceReport(data.courses, data.expenses, data.settings, today(), serviceFee);
+        transaction.set(reportRef, { viewerUid: viewer, sourceUpdatedAt: serverTimestamp(), ...report });
+      } catch (error) { console.warn("Rapport assistant non actualisé", error); }
+    } else if (validViewerUid(previous?.settings.assistantViewerUid)) {
+      transaction.delete(reportRef);
+    }
+  };
+  const changeAssistantAccess = (viewer: string | null) => {
+    if (!user || !loaded || syncState === "saving" || syncConflict) return;
+    if (viewer !== null && (!validViewerUid(viewer) || viewer === user.uid)) {
+      setAssistantMessage("Code incorrect : utilisez le code du lecteur dédié, pas celui de votre compte."); return;
+    }
+    if (!window.confirm(viewer === null ? "Retirer immédiatement l’accès au rapport financier au prochain enregistrement en ligne ?" : "Autoriser ce lecteur à consulter uniquement vos totaux financiers 2027 ? Aucun détail de course ni autre compte ne sera partagé.")) return;
+    setSettings(current => ({ ...current, assistantViewerUid: viewer }));
+    setAssistantUidInput("");
+    setAssistantMessage("Vérifiez que les réglages sont indiqués comme enregistrés avant de quitter cette page.");
+  };
+
+  const refreshAssistantReport = async () => {
+    if (!user || !loaded || syncState !== "saved" || !baseline.current || !sameData(liveData.current, baseline.current)) return;
+    const currentOwner = user.uid;
+    try {
+      await runTransaction(db, async transaction => {
+        const source = await transaction.get(doc(db, "drivers", currentOwner, "data", "app"));
+        if (!source.exists()) throw new Error("missing state");
+        const remote = normalizeData(source.data());
+        const viewerUid = remote.settings.assistantViewerUid;
+        if (!validViewerUid(viewerUid) || viewerUid === currentOwner || !source.data().updatedAt) throw new Error("invalid grant");
+        transaction.set(doc(db, "drivers", currentOwner, "assistantFinance", "report"), {
+          viewerUid, sourceUpdatedAt: source.data().updatedAt,
+          ...buildAssistantFinanceReport(remote.courses, remote.expenses, remote.settings, today(), serviceFee),
+        });
+      });
+      if (syncOwner.current === currentOwner) setAssistantMessage("Rapport actualisé depuis les données enregistrées.");
+    } catch {
+      if (syncOwner.current === currentOwner) setAssistantMessage("Impossible d’actualiser le rapport. Vérifiez votre connexion et les réglages enregistrés.");
+    }
   };
 
   // A true same-field conflict cannot be fixed by retrying. The driver must
@@ -826,6 +877,7 @@ export default function Home() {
           transaction.set(stateRef, {
             ...result, ownerEmail: owner.email || "", updatedAt: serverTimestamp()
           }, {merge: true});
+          publishAssistantReport(transaction, owner.uid, result, remote);
         }
         return result;
       });
@@ -881,6 +933,7 @@ export default function Home() {
   }, []);
   useEffect(() => {
     baseline.current = null;
+    setAssistantUidInput(""); setAssistantMessage("");
     if (!authReady || !user) { setLoaded(false); return; }
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
@@ -899,6 +952,8 @@ export default function Home() {
             payStatements: JSON.parse(localStorage.getItem("teo-pay-statements") || "[]"),
           });
           migratedLegacy = true;
+          // Never inherit a sharing grant from local legacy data on a different account.
+          migrated.settings.assistantViewerUid = null;
           transaction.set(stateRef, { ...migrated, ownerEmail: owner.email || "", updatedAt: serverTimestamp() });
           return migrated;
         });
@@ -958,8 +1013,10 @@ export default function Home() {
           const stateRef = doc(db, "drivers", owner.uid, "data", "app");
           const snapshot = await transaction.get(stateRef);
           if (!snapshot.exists()) throw new SyncConflict();
-          const result = mergeDriverData(base, local, normalizeData(snapshot.data()));
+          const remote = normalizeData(snapshot.data());
+          const result = mergeDriverData(base, local, remote);
           transaction.set(stateRef, { ...result, ownerEmail: owner.email || "", updatedAt: serverTimestamp() }, { merge: true });
+          publishAssistantReport(transaction, owner.uid, result, remote);
           return result;
         });
         if (syncOwner.current !== owner.uid) return;
@@ -3821,6 +3878,25 @@ export default function Home() {
                     Se déconnecter
                   </button>
                 </div>
+              </div></details>
+              <details className="settings-section settings-disclosure"><summary><span><b>Assistant financier 2027</b><small>Accès privé et révocable aux totaux uniquement.</small></span><span className="settings-chevron" aria-hidden="true">⌄</span></summary><div className="settings-panel-body">
+                <p>Le rapport partage les totaux hebdomadaires (mardi–lundi), les jours travaillés et les frais enregistrés. Aucun nom, identifiant de course, pièce de paie ni autre renseignement personnel n’est partagé.</p>
+                {validViewerUid(settings.assistantViewerUid) ? <>
+                  <p><b>{syncState === "saved" ? "Partage configuré" : "Partage en attente d’enregistrement"}</b> · {settings.assistantViewerUid.slice(0, 6)}…</p>
+                  <button type="button" onClick={async () => {
+                    const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
+                    const link = new URL(`${basePath}/assistant${basePath ? ".html" : ""}`, window.location.origin);
+                    link.searchParams.set("driver", user.uid);
+                    try { await navigator.clipboard.writeText(link.toString()); setAssistantMessage("Lien du rapport copié. Seul le lecteur autorisé pourra le consulter."); }
+                    catch { setAssistantMessage(link.toString()); }
+                  }}>Copier le lien privé du rapport</button>
+                  <button type="button" disabled={syncState !== "saved" || syncConflict} onClick={() => void refreshAssistantReport()}>Actualiser le rapport maintenant</button>
+                  <button type="button" disabled={syncState === "saving" || syncConflict} onClick={() => changeAssistantAccess(null)}>Retirer l’accès</button>
+                </> : <>
+                  <label>Code du lecteur dédié<input aria-label="Code du lecteur dédié" value={assistantUidInput} onChange={event => setAssistantUidInput(event.target.value)} autoComplete="off" spellCheck={false} /></label>
+                  <button type="button" disabled={!validViewerUid(assistantUidInput.trim()) || syncState === "saving" || syncConflict} onClick={() => changeAssistantAccess(assistantUidInput.trim())}>Autoriser la lecture seule</button>
+                </>}
+                {assistantMessage && <p role="status" style={{overflowWrap:"anywhere"}}>{assistantMessage}</p>}
               </div></details>
               <details className="settings-section settings-disclosure"><summary><span><b>Services utilisés</b><small>Affichez uniquement les services que vous conduisez.</small></span><span className="settings-chevron" aria-hidden="true">⌄</span></summary><div className="settings-panel-body">
                 
