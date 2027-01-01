@@ -63,5 +63,64 @@ export default function AssistantPayrollReader({db,driver,viewer}:{db:Firestore;
  {result?<><p>Lignes conformes {result.rows.filter(x=>x.status==='ok').length}/{result.rows.length}; écarts {result.rows.filter(x=>x.status==='different').length}; absentes de l’app {result.rows.filter(x=>x.status==='missing-app').length}; non retrouvées sur cette fiche {result.missingPay.length} (peuvent être payées ultérieurement).</p>
  <ul>{result.rows.filter(x=>x.status!=='ok').map((x,i)=><li key={i}>{x.row.date} · {x.row.key} · fiche {money(x.row.amount+x.row.tip)} · {x.course?'app '+money(x.course.amount+x.course.tip):'absente de l’app'}</li>)}{result.missingPay.map((c,i)=><li key={'m'+i}>{c.date} · {c.hob||c.teoId||c.couponNumber||'course carte'} · {money(c.amount+c.tip)} non retrouvée sur cette fiche</li>)}</ul></>:<p>Fiche antérieure au rapport de 90 jours. Comparaison des courses non disponible côté lecteur; la fiche sera vérifiée dans « Vérifier Paie » lors de l’import par le compte chauffeur, avec contrôle anti-doublon.</p>}
  <p>Le téléchargement d’un avis ne confirme pas un dépôt bancaire. Les écarts ne modifient pas les montants de tes courses.</p><button type="button" disabled={busy} onClick={submit}>Déposer la fiche pour import</button></div>}
+ <BatchPayrollReader db={db} driver={driver} viewer={viewer}/>
  </section>;
+}
+
+function BatchPayrollReader({db,driver,viewer}:{db:Firestore;driver:string;viewer:string}) {
+ const [files,setFiles]=useState<File[]>([]);const [statements,setStatements]=useState<PayStatement[]>([]);const [errors,setErrors]=useState<string[]>([]);const [statuses,setStatuses]=useState<Record<string,string>>({});const [busy,setBusy]=useState(false);const generation=useRef(0);
+ useEffect(()=>{const clear=()=>{if(document.visibilityState!=='visible'){generation.current++;setFiles([]);setStatements([]);setErrors([]);setStatuses({});}};document.addEventListener('visibilitychange',clear);return()=>{generation.current++;document.removeEventListener('visibilitychange',clear);};},[]);
+ const ref=()=>doc(db,'drivers',driver,'assistantPayroll','report');
+ const permitted=(data:PayrollReport,statement:PayStatement)=>!!comparePayrollReport(data,statement)||(data.complete===true&&!!statement.periodEnd&&statement.periodEnd<data.from);
+ async function analyzeBatch(){
+  if(busy||!files.length)return;const g=++generation.current;setBusy(true);setStatements([]);setErrors([]);setStatuses({});
+  const accepted:PayStatement[]=[], rejected:string[]=[];const seen=new Set<string>();
+  try {
+   const snapshot=await getDocFromServer(ref());const data=snapshot.data();if(!data||data.viewerUid!==viewer||data.version!==1)throw new Error('Accès paie non activé ou rapport obsolète.');
+   if(files.length>20||files.reduce((n,f)=>n+f.size,0)>50*1024*1024)throw new Error('Limite : 20 PDF et 50 Mo par lot.');
+   for(const file of files){
+    if(g!==generation.current)return;
+    try {
+     if(file.size>20*1024*1024)throw new Error('PDF trop volumineux.');
+     const text=await readPayrollPdf(file);if(text.length>120000)throw new Error('Fiche trop longue.');
+     const statement=parsePayrollText(text,file.name);
+     if(!billPattern.test(statement.id)||file.name.match(/BILL\d+/i)?.[0].toUpperCase()!==statement.id)throw new Error('Référence BILL du nom de fichier incompatible.');
+     if(!permitted(data as PayrollReport,statement))throw new Error('Date non couverte.');
+     if(seen.has(statement.id))throw new Error('Doublon dans le lot.');
+     seen.add(statement.id);accepted.push(statement);
+    }catch(err){rejected.push(file.name+' : '+(err instanceof Error?err.message:'Lecture impossible.'));}
+   }
+   if(g===generation.current){setStatements(accepted);setErrors(rejected);}
+  }catch(err){if(g===generation.current)setErrors([err instanceof Error?err.message:'Accès impossible.']);}
+  finally{setBusy(false);}
+ }
+ async function submitBatch(){
+  if(busy||!statements.length)return;const g=generation.current;setBusy(true);
+  try{
+   for(const statement of statements){
+    if(g!==generation.current)return;
+    try{
+     const status=await runTransaction(db,async tx=>{
+      const latest=await tx.get(ref());const data=latest.data();
+      if(!data||data.viewerUid!==viewer||data.version!==1||!permitted(data as PayrollReport,statement))throw new Error('Rapport non disponible.');
+      const billRef=doc(db,'drivers',driver,'assistantPayrollInbox',statement.id);const existing=await tx.get(billRef);
+      if(existing.exists())return String(existing.data().status);
+      if((data.bills as string[]).includes(statement.id))return 'duplicate';
+      if(g!==generation.current)throw new Error('Dépôt interrompu.');
+      tx.set(billRef,{viewerUid:viewer,status:'pending',rawText:statement.rawText,createdAt:serverTimestamp()});return 'pending';
+     });
+     const label=status==='pending'?'Déposée · import à la prochaine synchronisation':status==='imported'?'Déjà importée':status==='duplicate'?'Déjà présente · aucun doublon':('À vérifier : '+status);
+     if(g===generation.current)setStatuses(prev=>({...prev,[statement.id]:label}));
+    }catch(err){if(g===generation.current)setStatuses(prev=>({...prev,[statement.id]:'Dépôt non confirmé : '+(err instanceof Error?err.message:'erreur')}));}
+   }
+  }finally{setBusy(false);}
+ }
+ return <details style={{marginTop:20,borderTop:'1px solid #b9d7d5',paddingTop:12}}><summary><b>Importer plusieurs fiches PDF</b></summary>
+ <p>Un fichier PDF par numéro BILL. Après analyse, comparez les références et montants avant de déposer les fiches. Les fiches anciennes sont comparées aux courses dans le compte chauffeur lors de la synchronisation; aucun détail historique supplémentaire n’est exposé au lecteur.</p>
+ <label>Fiches PDF du lot<input type="file" multiple accept="application/pdf,.pdf" disabled={busy} onChange={e=>{setFiles(Array.from(e.target.files||[]));setStatements([]);setErrors([]);setStatuses({});}}/></label>
+ <button type="button" disabled={busy||!files.length} onClick={analyzeBatch}>Analyser les fiches du lot ({files.length})</button>
+ {errors.length>0&&<ul aria-label="Erreurs du lot">{errors.map((err,i)=><li key={i}>{err}</li>)}</ul>}
+ {statements.length>0&&<><h3>Fiches reconnues : {statements.length}</h3><ul aria-label="Fiches reconnues du lot">{statements.map(st=>{const audit=auditPayrollTotal(st.rawText);return <li key={st.id}>{st.id} · {audit.declared===null?'total non lisible':money(audit.declared/100)} · {st.periodStart} au {st.periodEnd} · calcul {audit.status==='ok'?'conforme':audit.status==='difference'?'écart détecté':'incomplet'} · {statuses[st.id]||'à déposer'}</li>;})}</ul>
+ <button type="button" disabled={busy} onClick={submitBatch}>Déposer les {statements.length} fiches reconnues</button></>}
+ </details>;
 }
