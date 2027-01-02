@@ -35,7 +35,8 @@ import StatisticsPage from "@/components/statistics-page";
 import HomeDashboard from "@/components/home-dashboard";
 import TaxiRenewalsPage from "@/components/taxi-renewals-page";
 import HelpCenter from "@/components/help-center";
-import GpsPage from "@/components/gps-page";
+import GpsPage,{GpsHomeSummary} from "@/components/gps-page";
+import {summarizeHomePeriod} from "@/lib/home-period";
 import { normalizeRenewals, type TaxiRenewal } from "@/lib/taxi-renewals";
 import { House, ListOrdered, BadgeCheck, LayoutGrid, Plus, BarChart3, ShieldCheck, ReceiptText, Settings2, ClipboardCheck, ChevronRight, Mic } from "lucide-react";
 import DateRangePicker, { DateRangeField } from "@/components/date-range-picker";
@@ -2439,7 +2440,7 @@ export default function Home() {
         )}
       </section>}
       <div className={`shell page-${mobilePage} tab-${tab}`}>
-        {mobilePage === "gps" && <GpsPage key={user.uid} user={user} today={today()} courseDates={courses.map(c=>c.date)} onBack={()=>{setMobilePage("more");window.scrollTo({top:0,behavior:"smooth"});}} />}
+        {mobilePage === "gps" && <GpsPage key={user.uid} user={user} today={today()} courses={courses.map(c=>({id:c.id,type:c.type,date:c.date,start:c.start,end:c.end,hob:c.hob,net:c.amount+c.tip-serviceFee(c,settings)-(c.perception||0)}))} netForDay={date=>summarizeHomePeriod(homePeriodRides,expenses,{start:date,end:date},today(),settings).net} onBack={()=>{setMobilePage("more");window.scrollTo({top:0,behavior:"smooth"});}} />}
         {mobilePage === "statistics" && <StatisticsPage courses={courses.map(course=>({...course,serviceFee:serviceFee(course,settings),airportFee:course.type === "taxi" && course.taxiCategory === "aeroport" ? settings.airportFee : 0}))} today={today()} dailyGoals={settings.dailyGoals} goalsEnabled={settings.dailyGoalEnabled} onSettings={()=>{setMobilePage("settings");setTab("settings");window.scrollTo({top:0,behavior:"smooth"});}} />}
         {mobilePage === "help" && <HelpCenter onBack={()=>{setMobilePage("home");window.scrollTo({top:0,behavior:"smooth"});}} onNavigate={(destination,guide)=>{setMobilePage(destination);setEditingId(null);if(destination==="add"){setTab(guide==="adapted"?"adapte":"taxi");setTaxiEntryMode(guide==="photos"?"photos":"manual");}else if(destination==="pay"){setTab("paie");setPayView("statements");}else if(destination==="settings"){setTab("settings");}else if(destination==="history"){setTab("taxi");}window.scrollTo({top:0,behavior:"smooth"});}} />}
         {mobilePage === "renewals" && <TaxiRenewalsPage renewals={renewals} currentDate={renewalToday}
@@ -2462,6 +2463,7 @@ export default function Home() {
         {mobilePage === "home" && (
           <HomeDashboard
             currentDate={today()}
+            gpsIndicator={<GpsHomeSummary user={user} today={today()} courses={courses.map(c=>({id:c.id,type:c.type,date:c.date,start:c.start,end:c.end,hob:c.hob,net:c.amount+c.tip-serviceFee(c,settings)-(c.perception||0)}))} net={summarizeHomePeriod(homePeriodRides,expenses,{start:today(),end:today()},today(),settings).net} onOpen={()=>{setMobilePage("gps");window.scrollTo({top:0,behavior:"smooth"});}} />}
             days={homeWeekDays}
             previousDays={previousHomeWeekDays}
             dayRides={selectedDayCourses}

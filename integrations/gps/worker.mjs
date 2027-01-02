@@ -1,3 +1,4 @@
+import {extend} from "./workday.mjs";
 // Separate read/adjustment Worker. Bind DB to gps-travail-2027 and set OWNER_UID.
 // No ingestion secret or coordinate data is sent to the browser.
 const PROJECT='taxi-budget-7b812';
@@ -68,7 +69,7 @@ async function calculate(db,day){
  const safe=(r)=>({points:r.points,precise_points:r.precise_points,last_point:r.last_point,first_motion:r.first_motion,last_motion:r.last_motion,km:r.valid_pairs>0?Math.round(r.metres/100)/10:null,moving_min:r.first_motion!==null?Math.round(r.moving_sec/60):null,stopped_min:r.first_motion!==null?Math.round(r.stopped_sec/60):null,unknown_min:r.first_motion!==null?Math.round(r.unknown_sec/60):null});
  return {day,raw:safe(raw),gps:safe(filtered),adjustment:adj?{id:adj.id,mode:adj.mode,km:adj.km,moving_min:adj.moving_min,stopped_min:adj.stopped_min,note:adj.note,updated_at:adj.updated_at,exclusions}:null};
 }
-export default {async fetch(req,env){
+const legacy={async fetch(req,env){
  const url=new URL(req.url);if(url.pathname==='/health')return response({ok:true});
  if(url.pathname!=='/summary'&&url.pathname!=='/adjustment')return response({error:'Introuvable.'},404);
  if(req.headers.get('Origin')!==ORIGIN)return response({error:'Origine non autorisée.'},403);
@@ -90,3 +91,5 @@ export default {async fetch(req,env){
   return response({error:'Méthode invalide.'},405);
  }catch{return response({error:'Le service GPS est temporairement indisponible.'},503);}
 }};
+
+export default {fetch:extend(legacy.fetch,{owner,response,headers:HEADERS,localDate,validDay,localTime,addDays,validate})};

@@ -31,6 +31,7 @@ export type HomeRide = {
 
 type Props = {
   currentDate: string;
+  gpsIndicator?: React.ReactNode;
   days: HomeDay[];
   previousDays: HomeDay[];
   dayRides: HomeRide[];
@@ -75,7 +76,7 @@ const niceTickStep = (interval: number) => {
 };
 
 export default function HomeDashboard({
-  currentDate, days, previousDays, dayRides, periodRides, periodExpenses, periodSettings, goalsEnabled, weekGross, weekFees,
+  currentDate, gpsIndicator, days, previousDays, dayRides, periodRides, periodExpenses, periodSettings, goalsEnabled, weekGross, weekFees,
   weekNet, onAdd, onExpenses, onInspection, renewals, renewalDate, onRenewals, onHelp, onHistory, onStatistics, onSettings
 }: Props) {
   const upcomingRenewals = renewalAlerts(renewals, renewalDate);
@@ -256,6 +257,7 @@ export default function HomeDashboard({
           <div><span>POURBOIRES</span><strong>{periodSummary.valid ? money(periodSummary.tips) : "—"}</strong></div>
           <div><span>FRAIS ET DÉP.</span><strong>{periodSummary.valid ? money(periodSummary.fees) : "—"}</strong></div>
         </div>
+      {gpsIndicator}
       </article>
 
       <div className="home-shortcuts">
