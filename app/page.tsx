@@ -35,6 +35,7 @@ import StatisticsPage from "@/components/statistics-page";
 import HomeDashboard from "@/components/home-dashboard";
 import TaxiRenewalsPage from "@/components/taxi-renewals-page";
 import HelpCenter from "@/components/help-center";
+import GpsPage from "@/components/gps-page";
 import { normalizeRenewals, type TaxiRenewal } from "@/lib/taxi-renewals";
 import { House, ListOrdered, BadgeCheck, LayoutGrid, Plus, BarChart3, ShieldCheck, ReceiptText, Settings2, ClipboardCheck, ChevronRight, Mic } from "lucide-react";
 import DateRangePicker, { DateRangeField } from "@/components/date-range-picker";
@@ -586,7 +587,7 @@ export default function Home() {
   const [newPaymentRate, setNewPaymentRate] = useState("");
   const [newPaymentError, setNewPaymentError] = useState("");
   const [mobilePage, setMobilePage] = useState<
-    "home" | "more" | "add" | "history" | "expenses" | "sev" | "pay" | "settings" | "statistics" | "inspection" | "renewals" | "help"
+    "home" | "more" | "add" | "history" | "expenses" | "sev" | "pay" | "settings" | "statistics" | "inspection" | "renewals" | "help" | "gps"
   >("home");
   const [renewalToday, setRenewalToday] = useState(today);
   useEffect(() => {
@@ -600,6 +601,7 @@ export default function Home() {
   const [expenseEditingId, setExpenseEditingId] = useState<string | null>(null);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    if (params.get("page") === "gps") {setMobilePage("gps");return;}
     if (params.get("page") !== "pay") return;
     setMobilePage("pay");
     setTab("paie");setPayView("statements");
@@ -2412,7 +2414,7 @@ export default function Home() {
         </div>
         <details className="more-navigation" onKeyDown={event=>{if(event.key === "Escape")event.currentTarget.open=false;}}>
           <summary aria-label="Autres pages">☰ Plus</summary>
-          <nav aria-label="Autres pages">{([{id:"statistics",label:"📊 Statistiques"},{id:"sev",label:"☑ SEV"},{id:"inspection",label:"🚕 Vérification sommaire"},{id:"renewals",label:"🔔 Renouvellements taxi"},{id:"help",label:"📖 Centre d’aide"},{id:"expenses",label:"🧾 Dépenses"},{id:"settings",label:"⚙ Réglages"}] as const).map(item=><button type="button" key={item.id} aria-current={mobilePage===item.id?"page":undefined} onClick={event=>{setMobilePage(item.id);setEditingId(null);if(item.id === "settings")setTab("settings");const menu=event.currentTarget.closest("details");if(menu)menu.open=false;window.scrollTo({top:0,behavior:"smooth"});}}>{item.label}</button>)}</nav>
+          <nav aria-label="Autres pages">{([{id:"statistics",label:"📊 Statistiques"},{id:"gps",label:"📍 Heures et kilomètres"},{id:"sev",label:"☑ SEV"},{id:"inspection",label:"🚕 Vérification sommaire"},{id:"renewals",label:"🔔 Renouvellements taxi"},{id:"help",label:"📖 Centre d’aide"},{id:"expenses",label:"🧾 Dépenses"},{id:"settings",label:"⚙ Réglages"}] as const).map(item=><button type="button" key={item.id} aria-current={mobilePage===item.id?"page":undefined} onClick={event=>{setMobilePage(item.id);setEditingId(null);if(item.id === "settings")setTab("settings");const menu=event.currentTarget.closest("details");if(menu)menu.open=false;window.scrollTo({top:0,behavior:"smooth"});}}>{item.label}</button>)}</nav>
         </details>
       </header>
       {syncError && <section className="error-box sync-alert" role="alert">
@@ -2437,6 +2439,7 @@ export default function Home() {
         )}
       </section>}
       <div className={`shell page-${mobilePage} tab-${tab}`}>
+        {mobilePage === "gps" && <GpsPage key={user.uid} user={user} today={today()} courseDates={courses.map(c=>c.date)} onBack={()=>{setMobilePage("more");window.scrollTo({top:0,behavior:"smooth"});}} />}
         {mobilePage === "statistics" && <StatisticsPage courses={courses.map(course=>({...course,serviceFee:serviceFee(course,settings),airportFee:course.type === "taxi" && course.taxiCategory === "aeroport" ? settings.airportFee : 0}))} today={today()} dailyGoals={settings.dailyGoals} goalsEnabled={settings.dailyGoalEnabled} onSettings={()=>{setMobilePage("settings");setTab("settings");window.scrollTo({top:0,behavior:"smooth"});}} />}
         {mobilePage === "help" && <HelpCenter onBack={()=>{setMobilePage("home");window.scrollTo({top:0,behavior:"smooth"});}} onNavigate={(destination,guide)=>{setMobilePage(destination);setEditingId(null);if(destination==="add"){setTab(guide==="adapted"?"adapte":"taxi");setTaxiEntryMode(guide==="photos"?"photos":"manual");}else if(destination==="pay"){setTab("paie");setPayView("statements");}else if(destination==="settings"){setTab("settings");}else if(destination==="history"){setTab("taxi");}window.scrollTo({top:0,behavior:"smooth"});}} />}
         {mobilePage === "renewals" && <TaxiRenewalsPage renewals={renewals} currentDate={renewalToday}
@@ -2487,6 +2490,7 @@ export default function Home() {
             <div className="home-more-grid">
               {([
                 {id:"statistics",label:"Statistiques",hint:"Revenus et objectifs",Icon:BarChart3},
+                {id:"gps",label:"Heures et kilomètres",hint:"GPS, déplacements et ajustements",Icon:BarChart3},
                 {id:"sev",label:"SEV",hint:"Courses et redevances",Icon:ShieldCheck},
                 {id:"expenses",label:"Dépenses",hint:"Suivi des coûts",Icon:ReceiptText},
                 {id:"inspection",label:"Vérification véhicule",hint:"Inspection sommaire",Icon:ClipboardCheck},
@@ -4972,7 +4976,7 @@ export default function Home() {
         <button type="button" className={mobilePage === "pay" ? "selected" : ""} aria-current={mobilePage === "pay" ? "page" : undefined} onClick={() => {setMobilePage("pay");setEditingId(null);setTab("paie");setPayView("statements");window.scrollTo({top:0,behavior:"smooth"});}}>
           <BadgeCheck size={23}/><span>Paie</span>
         </button>
-        <button type="button" className={["more","statistics","sev","expenses","inspection","renewals","help","settings"].includes(mobilePage) ? "selected" : ""} aria-current={mobilePage === "more" ? "page" : undefined} onClick={() => {setMobilePage("more");window.scrollTo({top:0,behavior:"smooth"});}}>
+        <button type="button" className={["more","statistics","sev","expenses","inspection","renewals","help","settings","gps"].includes(mobilePage) ? "selected" : ""} aria-current={mobilePage === "more" ? "page" : undefined} onClick={() => {setMobilePage("more");window.scrollTo({top:0,behavior:"smooth"});}}>
           <LayoutGrid size={23}/><span>Plus</span>
         </button>
       </nav>

@@ -41,6 +41,8 @@ jobs:
         run: node --test tests/custom-payments.test.mjs
       - name: Vérifier les alertes de renouvellement taxi
         run: node --test tests/taxi-renewals.test.mjs
+      - name: Vérifier le calcul GPS et les ajustements
+        run: node --test tests/gps-worker.test.mjs
       - name: Construire le site
         run: npm run build:github
       # The normal site is already built. A failed media capture must not
