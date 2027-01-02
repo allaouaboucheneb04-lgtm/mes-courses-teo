@@ -3804,26 +3804,44 @@ export default function Home() {
                   </button>
                 </div>
               </div></details>
-              <details className="settings-section settings-disclosure"><summary><span><b>Assistant financier 2027</b><small>Accès privé et révocable aux rapports autorisés.</small></span><span className="settings-chevron" aria-hidden="true">⌄</span></summary><div className="settings-panel-body">
-                <p>Le rapport partage les totaux hebdomadaires (mardi–lundi), les jours travaillés et les frais enregistrés. Le rapport financier ne partage aucun identifiant de course. La permission de paie est distincte, ci-dessous.</p>
-                {validViewerUid(settings.assistantViewerUid) ? <>
-                  <p><b>{syncState === "saved" ? "Partage configuré" : "Partage en attente d’enregistrement"}</b> · {settings.assistantViewerUid.slice(0, 6)}…</p>
-                  <button type="button" onClick={async () => {
-                    const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
-                    const link = new URL(`${basePath}/assistant${basePath ? ".html" : ""}`, window.location.origin);
-                    link.searchParams.set("driver", user.uid);
-                    try { await navigator.clipboard.writeText(link.toString()); setAssistantMessage("Lien du rapport copié. Seul le lecteur autorisé pourra le consulter."); }
-                    catch { setAssistantMessage(link.toString()); }
-                  }}>Copier le lien privé du rapport</button>
-                  <button type="button" disabled={syncState !== "saved" || syncConflict} onClick={() => void refreshAssistantReport()}>Actualiser le rapport maintenant</button>
-                  <button type="button" disabled={syncState === "saving" || syncConflict} onClick={() => changeAssistantAccess(null)}>Retirer l’accès</button>
-                </> : <>
-                  <label>Code du lecteur dédié<input aria-label="Code du lecteur dédié" value={assistantUidInput} onChange={event => setAssistantUidInput(event.target.value)} autoComplete="off" spellCheck={false} /></label>
-                  <button type="button" disabled={!validViewerUid(assistantUidInput.trim()) || syncState === "saving" || syncConflict} onClick={() => changeAssistantAccess(assistantUidInput.trim())}>Autoriser la lecture seule</button>
+              <details className="settings-section settings-disclosure assistant-settings"><summary><span><b>Assistant financier 2027</b><small>Accès privé et révocable aux rapports autorisés.</small></span><span className="settings-chevron" aria-hidden="true">⌄</span></summary><div className="settings-panel-body assistant-settings-body">
+                <div className="assistant-settings-intro"><ShieldCheck size={21} aria-hidden="true"/><div><b>Vous gardez le contrôle</b><p>Les autorisations sont indépendantes et peuvent être retirées à tout moment. L’assistant ne peut pas modifier vos courses.</p></div></div>
+                <article className="assistant-permission-card">
+                  <div className="assistant-permission-head"><span className="assistant-permission-icon"><BarChart3 size={21} aria-hidden="true"/></span><div><h3>Rapport financier</h3><p>Revenus, jours travaillés et dépenses</p></div><span className={`assistant-status-badge ${validViewerUid(settings.assistantViewerUid) && syncState === "saved" ? "active" : validViewerUid(settings.assistantViewerUid) ? "pending" : "inactive"}`}>{validViewerUid(settings.assistantViewerUid) ? (syncState === "saved" ? "Actif" : "En attente") : "Non configuré"}</span></div>
+                  <p className="assistant-permission-description">Totaux hebdomadaires du mardi au lundi. Aucun identifiant de course n’est partagé.</p>
+                  {validViewerUid(settings.assistantViewerUid) ? <>
+                    <div className="assistant-reader-code"><span>Lecteur autorisé</span><b>{settings.assistantViewerUid.slice(0, 6)}…</b></div>
+                    <div className="assistant-action-grid">
+                      <button className="assistant-action assistant-primary" type="button" onClick={async () => {
+                        const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
+                        const link = new URL(`${basePath}/assistant${basePath ? ".html" : ""}`, window.location.origin);
+                        link.searchParams.set("driver", user.uid);
+                        try { await navigator.clipboard.writeText(link.toString()); setAssistantMessage("Lien du rapport copié. Seul le lecteur autorisé pourra le consulter."); }
+                        catch { setAssistantMessage(link.toString()); }
+                      }}>Copier le lien privé du rapport</button>
+                      <button className="assistant-action assistant-secondary" type="button" disabled={syncState !== "saved" || syncConflict} onClick={() => void refreshAssistantReport()}>Actualiser le rapport maintenant</button>
+                    </div>
+                    <button className="assistant-action assistant-danger" type="button" disabled={syncState === "saving" || syncConflict} onClick={() => changeAssistantAccess(null)}>Retirer l’accès</button>
+                  </> : <>
+                    <label className="assistant-reader-field">Code du lecteur dédié<input aria-label="Code du lecteur dédié" value={assistantUidInput} onChange={event => setAssistantUidInput(event.target.value)} autoComplete="off" spellCheck={false} placeholder="Entrer le code" /></label>
+                    <button className="assistant-action assistant-primary" type="button" disabled={!validViewerUid(assistantUidInput.trim()) || syncState === "saving" || syncConflict} onClick={() => changeAssistantAccess(assistantUidInput.trim())}>Autoriser la lecture seule</button>
+                  </>}
+                  {assistantMessage && <p className="assistant-permission-notice" role="status">{assistantMessage}</p>}
+                </article>
+                {validViewerUid(settings.assistantViewerUid) && <>
+                  <article className="assistant-permission-card">
+                    <div className="assistant-permission-head"><span className="assistant-permission-icon"><BadgeCheck size={21} aria-hidden="true"/></span><div><h3>Vérification des paies</h3><p>Fiches BILL · 90 derniers jours</p></div><span className={`assistant-status-badge ${settings.assistantPayrollEnabled ? "active" : "inactive"}`}>{settings.assistantPayrollEnabled ? "Autorisé" : "Désactivé"}</span></div>
+                    <p className="assistant-permission-description">Compare les courses payables Téo et importe les fiches BILL déposées à la prochaine ouverture en ligne, sans modifier les courses ni les fiches existantes.</p>
+                    <button className={`assistant-action ${settings.assistantPayrollEnabled ? "assistant-secondary" : "assistant-primary"}`} type="button" disabled={syncState!=="saved" || syncConflict} onClick={()=>{const enabled=!settings.assistantPayrollEnabled;if(!window.confirm(enabled?"Autoriser ce lecteur à comparer vos courses Téo et déposer des fiches de paie à importer ?":"Retirer l’accès à la vérification des paies ?"))return;setSettings(current=>({...current,assistantPayrollEnabled:enabled}));}}>{settings.assistantPayrollEnabled?"Désactiver la vérification des paies":"Autoriser la vérification des paies"}</button>
+                    {assistantPayrollNotice && <p className="assistant-permission-notice" role="status">{assistantPayrollNotice}</p>}
+                  </article>
+                  <article className="assistant-permission-card">
+                    <div className="assistant-permission-head"><span className="assistant-permission-icon"><ReceiptText size={21} aria-hidden="true"/></span><div><h3>Import des recharges</h3><p>Circuit électrique · Reçus de session</p></div><span className={`assistant-status-badge ${settings.assistantChargingEnabled ? "active" : "inactive"}`}>{settings.assistantChargingEnabled ? "Autorisé" : "Désactivé"}</span></div>
+                    <p className="assistant-permission-description">Dépose les reçus de recharge dans les dépenses à la prochaine ouverture en ligne. Les ajouts de solde et doublons sont exclus.</p>
+                    <button className={`assistant-action ${settings.assistantChargingEnabled ? "assistant-secondary" : "assistant-primary"}`} type="button" disabled={syncState!=="saved" || syncConflict} onClick={()=>{const enabled=!settings.assistantChargingEnabled;if(!window.confirm(enabled?"Autoriser ce lecteur à déposer les reçus de recharge à importer dans vos dépenses ?":"Retirer l’autorisation d’import des recharges ?"))return;setSettings(current=>({...current,assistantChargingEnabled:enabled}));}}>{settings.assistantChargingEnabled?"Désactiver l’import des recharges":"Autoriser l’import des recharges"}</button>
+                    {assistantChargingNotice && <p className="assistant-permission-notice" role="status">{assistantChargingNotice}</p>}
+                  </article>
                 </>}
-                {validViewerUid(settings.assistantViewerUid) && <><hr/><p><b>Vérification automatique des paies</b> · {settings.assistantPayrollEnabled ? "Autorisée" : "Désactivée"}</p><p>Partage les champs de comparaison des courses payables Téo des 90 derniers jours. Le lecteur peut déposer des fiches BILL, importées à la prochaine ouverture en ligne. Il ne peut pas écrire dans les courses ni modifier les fiches existantes.</p><button type="button" disabled={syncState!=="saved" || syncConflict} onClick={()=>{const enabled=!settings.assistantPayrollEnabled;if(!window.confirm(enabled?"Autoriser ce lecteur à comparer vos courses Téo et déposer des fiches de paie à importer ?":"Retirer l’accès à la vérification des paies ?"))return;setSettings(current=>({...current,assistantPayrollEnabled:enabled}));}}>{settings.assistantPayrollEnabled?"Désactiver la vérification des paies":"Autoriser la vérification des paies"}</button>{assistantPayrollNotice && <p role="status">{assistantPayrollNotice}</p>}</>}
-                {validViewerUid(settings.assistantViewerUid) && <><hr/><p><b>Import automatique des recharges</b> · {settings.assistantChargingEnabled ? "Autorisé" : "Désactivé"}</p><p>Le lecteur peut déposer uniquement les reçus de session Circuit électrique. Les dépenses sont ajoutées au prochain accès en ligne, sans écrire dans les courses. Les ajouts de solde et doublons ne sont pas importés.</p><button type="button" disabled={syncState!=="saved" || syncConflict} onClick={()=>{const enabled=!settings.assistantChargingEnabled;if(!window.confirm(enabled?"Autoriser ce lecteur à déposer les reçus de recharge à importer dans vos dépenses ?":"Retirer l’autorisation d’import des recharges ?"))return;setSettings(current=>({...current,assistantChargingEnabled:enabled}));}}>{settings.assistantChargingEnabled?"Désactiver l’import des recharges":"Autoriser l’import des recharges"}</button>{assistantChargingNotice && <p role="status">{assistantChargingNotice}</p>}</>}
-                {assistantMessage && <p role="status" style={{overflowWrap:"anywhere"}}>{assistantMessage}</p>}
               </div></details>
               <details className="settings-section settings-disclosure"><summary><span><b>Services utilisés</b><small>Affichez uniquement les services que vous conduisez.</small></span><span className="settings-chevron" aria-hidden="true">⌄</span></summary><div className="settings-panel-body">
                 
